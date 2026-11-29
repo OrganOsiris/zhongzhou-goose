@@ -194,6 +194,8 @@
     <string name="key_jelly_bg_squash">背景挤压</string>
     <string name="landed_effect_enable">落字特效（上屏文字飘散）</string>
     <string name="landed_effect_direction">落字方向</string>
+    <string name="landed_effect_size">落字字号</string>
+    <string name="landed_effect_speed">落字速度</string>
     <string name="landed_direction_up">向上</string>
     <string name="landed_direction_down">向下</string>
     <string name="landed_direction_left">向左</string>

@@ -201,6 +201,8 @@
     <string name="key_jelly_bg_squash">Background squash</string>
     <string name="landed_effect_enable">Falling text effect (on commit)</string>
     <string name="landed_effect_direction">Falling text direction</string>
+    <string name="landed_effect_size">Falling text size</string>
+    <string name="landed_effect_speed">Falling text speed</string>
     <string name="landed_direction_up">Up</string>
     <string name="landed_direction_down">Down</string>
     <string name="landed_direction_left">Left</string>

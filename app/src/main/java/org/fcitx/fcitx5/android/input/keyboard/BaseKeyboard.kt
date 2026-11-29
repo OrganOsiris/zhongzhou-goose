@@ -1693,6 +1693,8 @@ abstract class BaseKeyboard(
         }
         effectView.landedEnabled = effectPrefs.landedEffectEnabled.getValue()
         effectView.landedDirection = effectPrefs.landedEffectDirection.getValue()
+        effectView.landedSizeFactor = effectPrefs.landedEffectSize.getValue() / 100f
+        effectView.landedSpeedFactor = effectPrefs.landedEffectSpeed.getValue() / 100f
         effectView.setSpeed(effectPrefs.keyEffectSpeed.getValue() / 100f)
         effectView.setDensity(effectPrefs.keyEffectDensity.getValue() / 100f)
         val customEffectColor = effectCustomColor()

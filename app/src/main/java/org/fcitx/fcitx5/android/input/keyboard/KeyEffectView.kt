@@ -116,6 +116,17 @@ class KeyEffectView @JvmOverloads constructor(
     /** 「落字」飘散方向，默认向上。 */
     var landedDirection: LandedDirection = LandedDirection.UP
 
+    /**
+     * 「落字」字号倍率。1f 为基准（键盘高度的 11%），越大字越大。
+     * 与按键特效的 density/speed 独立，方便用户单独调整落字观感。
+     */
+    var landedSizeFactor: Float = 1.0f
+
+    /**
+     * 「落字」速度倍率。1f 为基准，越大飘得越远、存活越短。
+     */
+    var landedSpeedFactor: Float = 1.0f
+
     /** 特效主色，跟随主题强调色。 */
     var accentColor: Int = Color.WHITE
 
@@ -160,15 +171,18 @@ class KeyEffectView @JvmOverloads constructor(
         val chars = text.filter { isCjk(it) }
         if (chars.isEmpty()) return
         val now = SystemClock.uptimeMillis()
-        val life = (LANDED_LIFE_MS / speedFactor).toLong()
+        // 落字用自己的速度倍率，不跟随按键特效的速度设置。
+        val sp = landedSpeedFactor.coerceIn(0.3f, 3f)
+        val life = (LANDED_LIFE_MS / sp).toLong()
         val r = Random(now.toInt() xor text.hashCode())
-        val size = (height * 0.11f).coerceIn(34f, 96f)
+        // 字号：基准为键盘高度 11%，再乘用户设定的倍率。
+        val size = (height * 0.11f * landedSizeFactor.coerceIn(0.4f, 2f)).coerceIn(20f, 160f)
 
         // 起点：键盘中部偏上，横向铺开，避免所有字叠在一点。
         val originX = width * 0.5f
         val originY = height * 0.55f
         val spreadX = width * 0.34f
-        val speed = height * 0.55f / speedFactor
+        val speed = height * 0.55f / sp
 
         val particles = chars.map { ch ->
             val baseX = originX + (r.nextFloat() - 0.5f) * spreadX

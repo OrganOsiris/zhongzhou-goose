@@ -109,6 +109,30 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
         enableUiOn = { landedEffectEnabled.getValue() }
     )
 
+    // 落字字号：相对基准字号的百分比。基准为键盘高度的 11%。
+    val landedEffectSize = int(
+        R.string.landed_effect_size,
+        "landed_effect_size",
+        100,
+        40,
+        200,
+        "%",
+        10,
+        enableUiOn = { landedEffectEnabled.getValue() }
+    )
+
+    // 落字速度：飘散快慢倍率。100% 为基准，越大飘得越远越快。
+    val landedEffectSpeed = int(
+        R.string.landed_effect_speed,
+        "landed_effect_speed",
+        100,
+        30,
+        300,
+        "%",
+        10,
+        enableUiOn = { landedEffectEnabled.getValue() }
+    )
+
     // 豆包「柔性反馈」：按键按下时的果冻形变，默认关闭。
     val keyJellyEnabled = switch(R.string.key_jelly_enable, "key_jelly_enabled", false)
 
