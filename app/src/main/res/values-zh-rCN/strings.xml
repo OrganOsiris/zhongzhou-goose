@@ -94,6 +94,11 @@
     <string name="text_editing_style">文本编辑风格</string>
     <string name="text_editing_style_default">默认风格</string>
     <string name="text_editing_style_foxy_swipe">Foxy滑动风格</string>
+    <string name="text_editing_layout_override_title">文本编辑布局</string>
+    <string name="text_editing_layout_override_auto">自动（按当前配置识别）</string>
+    <string name="text_editing_layout_override_builtin">内置常规布局</string>
+    <string name="text_editing_layout_override_auto_summary">自动：%1$s</string>
+    <string name="text_editing_layout_override_unavailable">%1$s（当前配置中不可用）</string>
     <string name="text_editing_cursor_step">Foxy 光标移动步长</string>
     <string name="text_editing_cursor_long_press_delay">Foxy 长按选取延迟</string>
     <string name="text_editing_cursor_prompt_move">触控板移动提示</string>
@@ -101,8 +106,8 @@
     <string name="text_editing_cursor_prompt_selecting">触控板选取中提示</string>
     <string name="text_editing_cursor_prompt_release_selection">触控板结束选取提示</string>
     <string name="text_editing_prompt_default">留空则使用内置提示文字</string>
-    <string name="text_editing_edit_layout">编辑 Foxy 底部布局</string>
-    <string name="text_editing_edit_layout_summary">在键盘自定义中编辑 text_editor 布局</string>
+    <string name="text_editing_edit_layout">编辑文本编辑布局</string>
+    <string name="text_editing_edit_layout_summary">常规风格优先打开指定或自动匹配布局，无匹配时使用通用 text_editor；Foxy 始终固定使用 text_editor 底栏。</string>
     <string name="text_keyboard_layout_copy_source_text_editor">text_editor（文本编辑）</string>
     <string name="text_editing_abc">ABC</string>
     <string name="text_editing_select_all_short">全选</string>
@@ -178,7 +183,6 @@
     <string name="key_effect_ripple">涟漪</string>
     <string name="key_effect_twinkle">零零星星</string>
     <string name="key_effect_heartbeat">心有灵犀</string>
-    <string name="key_effect_code_flower">码上生花</string>
     <string name="key_effect_random">随遇随机</string>
     <string name="key_effect_custom_color_enabled">使用自定义光效颜色</string>
     <string name="key_effect_custom_color">光效颜色</string>
@@ -404,6 +408,7 @@
     <string name="space_behavior_enumerate">轮换当前启用的 Rime 方案</string>
     <string name="space_behavior_activate">在当前启用的 Rime 方案与第一个方案间切换</string>
     <string name="space_behavior_picker">显示 Rime 方案选单</string>
+    <string name="space_behavior_input_method_picker">显示输入法选择对话框</string>
     <string name="space_behavior_voice_input">切换到语音输入</string>
     <string name="space_behavior_voice_input_hold">按住说话</string>
     <string name="space_key_label_mode">空格键标签样式</string>
@@ -553,6 +558,7 @@
     <string name="table_dict_replace_message">码表词典 \"%1$s\" 已存在。您可以导入新词典并替换它。</string>
     <string name="_cannot_be_empty">%1$s不能为空</string>
     <string name="clipboard_mask_sensitive">隐藏敏感信息（如密码）</string>
+    <string name="clipboard_hide_favorites_in_all">在“全部”页中隐藏收藏项</string>
     <string name="open_rime_user_data_dir">即将打开应用数据目录。RIME 用户数据目录位于“data”下，并取决于当前目录配置。</string>
     <string name="generic_multiselect_min">至少需要选择 %1$d 项。</string>
     <string name="space_swipe_move_cursor">划动空格键以移动光标</string>
@@ -723,7 +729,7 @@
     <string name="text_keyboard_layout_key_type_comma">逗号键</string>
     <string name="text_keyboard_layout_key_type_language">中英文键</string>
     <string name="text_keyboard_layout_key_type_space">空格键</string>
-    <string name="text_keyboard_layout_key_type_symbol">符号键</string>
+    <string name="text_keyboard_layout_key_type_symbol">句号键</string>
     <string name="text_keyboard_layout_key_type_return">回车键</string>
     <string name="text_keyboard_layout_key_type_backspace">退格键</string>
     <string name="text_keyboard_layout_key_type_numpad">小键盘数字键</string>
@@ -733,7 +739,7 @@
     <string name="text_keyboard_layout_placeholder_custom_color">自定义颜色</string>
     <string name="text_keyboard_layout_key_label_placeholder">·</string>
     <string name="text_keyboard_layout_key_type_macro">宏键</string>
-    <string name="text_keyboard_layout_key_type_sticky_modifier">粘滞修饰键（Ctrl/Shift/Alt）</string>
+    <string name="text_keyboard_layout_key_type_sticky_modifier">粘滞修饰键</string>
     <string name="text_keyboard_layout_sticky_modifier">修饰键</string>
     <string name="text_keyboard_layout_key_type_unavailable">%1$s（当前布局不可用）</string>
     <string name="text_keyboard_layout_key_type_unavailable_message">当前布局不支持此按键类型，请选择其他类型。</string>
@@ -762,6 +768,8 @@
     <string name="text_keyboard_layout_key_alt_text_color">副文字颜色</string>
     <string name="text_keyboard_layout_key_background_color">背景颜色</string>
     <string name="text_keyboard_layout_key_shadow_color">阴影颜色</string>
+    <string name="text_keyboard_layout_key_active_background_color">激活背景色</string>
+    <string name="text_keyboard_layout_key_active_text_color">激活文字色</string>
     <string name="text_keyboard_layout_key_color_mode_theme">跟随主题</string>
     <string name="text_keyboard_layout_key_color_mode_custom">自定义颜色</string>
     <string name="text_keyboard_layout_key_color_mode_theme_key_pick">引用主题颜色</string>

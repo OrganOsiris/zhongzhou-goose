@@ -55,8 +55,11 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
         "key_effect_style",
         KeyEffectStyle.OFF,
         enableUiOn = { keyEffectEnabled.getValue() },
-        // 旧版本用户若选过已删除的「潮汐」，解码时安全回退为关闭，避免崩溃
-        legacyValues = mapOf("TIDE" to KeyEffectStyle.OFF)
+        // 旧版本用户若选过已删除的「潮汐」「码上生花」，解码时安全回退为关闭，避免崩溃
+        legacyValues = mapOf(
+            "TIDE" to KeyEffectStyle.OFF,
+            "CODE_FLOWER" to KeyEffectStyle.OFF
+        )
     )
 
     val keyEffectSpeed = int(

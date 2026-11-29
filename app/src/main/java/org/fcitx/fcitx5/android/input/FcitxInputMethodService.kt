@@ -234,8 +234,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     /**
      * 「落字」上屏特效回调。键盘 attach 时注册、detach 时注销，
      * 由 [commitText] 在文本真正上屏时触发，把文本交给当前键盘的特效层。
+     *
+     * 用列表而非单个引用：KeyboardWindow 会缓存 TextKeyboard / NumberKeyboard 两个实例，
+     * 切换布局时旧实例 detach、新实例 attach，若用单一引用，
+     * 注销与注册的先后顺序可能让回调彻底丢失。
      */
-    internal var onCommitTextForEffect: ((String) -> Unit)? = null
+    internal val onCommitTextForEffectListeners = mutableListOf<((String) -> Unit)>()
 
     private val navbarMgr = NavigationBarManager()
     internal val inputDeviceManager = InputDeviceManager(
@@ -1182,7 +1186,10 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         // 候选栏上屏走的是 dispatchCommitText(event.data.text, ...)，
         // 剪贴板/URI 上屏也直接调它；只挂 commitText() 会导致打字选候选完全不落字。
         // onCommitText 内部自行过滤 CJK 与空文本，这里只需过滤空提交。
-        if (text.isNotEmpty()) onCommitTextForEffect?.invoke(text)
+        if (text.isNotEmpty()) {
+            // 复制一份再遍历：回调里可能注册/注销监听（例如键盘切换），直接遍历会崩。
+            onCommitTextForEffectListeners.toList().forEach { it(text) }
+        }
         jsAppInputConnection?.let {
             return if (it.commitText(text, 1)) CommitRequestResult.REQUEST_ACCEPTED else CommitRequestResult.REQUEST_REJECTED
         }

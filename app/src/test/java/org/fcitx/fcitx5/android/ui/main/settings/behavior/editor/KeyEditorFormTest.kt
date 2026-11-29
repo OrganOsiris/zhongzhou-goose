@@ -369,6 +369,59 @@ class KeyEditorFormTest {
         assertEquals("keys.modifier.shift", override["iconSlot"])
     }
 
+    /**
+     * 粘滞键补齐方向滑动与长按后，编辑器要能回填、编辑并保存这些字段；
+     * 同时它与合成态覆盖互斥，不再显示「合成态按键」入口。
+     */
+    @Test fun stickyModifierFormExposesSwipeAndLongPressActionsButNoComposeEntry() = page { activity ->
+        val args = options(mapOf(
+            "type" to "StickyModifierKey", "modifier" to "ctrl", "label" to "Ctrl",
+            "swipeUpLabel" to "Up",
+            "swipeDownLabel" to "Down",
+            "swipeUp" to mapOf("macro" to listOf(mapOf("type" to "text", "text" to "u"))),
+            "swipeDown" to mapOf("macro" to listOf(mapOf("type" to "text", "text" to "d"))),
+            "longPress" to mapOf("macro" to listOf(mapOf("type" to "text", "text" to "l")))
+        ))
+        var launched: Intent? = null
+        val form = KeyEditorForm(activity, args, launchMacro = { launched = it })
+        activity.setContentView(form.view)
+        val views = (form.view as ViewGroup).descendants.toList()
+
+        assertEquals(
+            "Up",
+            field(form, activity.getString(R.string.text_keyboard_layout_swipe_up_label)).text.toString()
+        )
+        assertEquals(
+            "Down",
+            field(form, activity.getString(R.string.text_keyboard_layout_swipe_down_label)).text.toString()
+        )
+        for ((slot, title) in listOf(
+            "swipeUp" to R.string.text_keyboard_layout_macro_swipe_up_event,
+            "swipeDown" to R.string.text_keyboard_layout_macro_swipe_down_event,
+            "longPress" to R.string.text_keyboard_layout_macro_longpress_event
+        )) {
+            val row = views.filterIsInstance<LinearLayout>().single {
+                it.childCount == 3 && (it.getChildAt(0) as? TextView)?.text == activity.getString(title)
+            }
+            row.getChildAt(2).performClick()
+            assertEquals(slot, launched?.getStringExtra(MacroEditorDialogFragment.EXTRA_TARGET_TOKEN))
+        }
+        assertFalse(
+            "粘滞键与合成态覆盖互斥",
+            views.filterIsInstance<TextView>().any {
+                it.text == activity.getString(R.string.text_keyboard_layout_compose_override_edit_button)
+            }
+        )
+
+        field(form, activity.getString(R.string.text_keyboard_layout_swipe_up_label)).setText("Up2")
+        val saved = form.validatedDraft(false)!!
+        assertEquals("StickyModifierKey", saved["type"])
+        assertEquals("Up2", saved["swipeUpLabel"])
+        assertNotNull(saved["swipeUp"])
+        assertNotNull(saved["swipeDown"])
+        assertNotNull(saved["longPress"])
+    }
+
     @Test fun stickyModifierDraftSurvivesTypeSwitchModifierChangesAndRecreation() = page { activity ->
         val args = options(mapOf(
             "type" to "MacroKey",
@@ -448,6 +501,47 @@ class KeyEditorFormTest {
         } finally { data.recycle() }
     }
 
+    @Test fun configuredTextEditingContextFiltersStickyKeysAndPropagatesIntoComposeEditor() = page { activity ->
+        var launched: Intent? = null
+        val args = options(mapOf(
+            "type" to "MacroKey", "label" to "Copy",
+            "composeOverride" to mapOf("type" to "StickyModifierKey", "modifier" to "ctrl", "label" to "Ctrl")
+        )).putExtra(KeyEditorForm.EXTRA_LAYOUT_NAME, "rime")
+            .putExtra(KeyEditorForm.EXTRA_IS_TEXT_EDITING_LAYOUT, true)
+        val form = KeyEditorForm(activity, args, launchCompose = { launched = it })
+        activity.setContentView(form.view)
+        assertFalse(typeOptions(typeSpinner(form.view as ViewGroup)).any { it.type == "StickyModifierKey" })
+        (form.view as ViewGroup).descendants.filterIsInstance<TextView>().single {
+            it.text == activity.getString(R.string.text_keyboard_layout_compose_override_edit_button)
+        }.performClick()
+        assertTrue(launched?.getBooleanExtra(KeyEditorForm.EXTRA_IS_TEXT_EDITING_LAYOUT, false) == true)
+    }
+
+    @Test fun configuredEditorSelectionRetainsGridGeometryAcrossSaveAndReopen() = page { activity ->
+        val args = options(mapOf(
+            "type" to "AlphabetKey", "main" to "a", "alt" to "A",
+            "column" to 1, "columnSpan" to 2, "rowSpan" to 2
+        )).putExtra(KeyEditorForm.EXTRA_LAYOUT_NAME, "rime")
+            .putExtra(KeyEditorForm.EXTRA_IS_TEXT_EDITING_LAYOUT, true)
+        val form = KeyEditorForm(activity, args)
+        activity.setContentView(form.view)
+        chooseType(typeSpinner(form.view as ViewGroup), "MacroKey")
+        field(form, activity.getString(R.string.text_keyboard_layout_key_label)).setText("Copy")
+        val recreated = KeyEditorForm(activity, args, parcel(Bundle().also(form::saveState)))
+        val saved = recreated.validatedDraft(false)!!
+        assertEquals(1, saved["column"])
+        assertEquals(2, saved["columnSpan"])
+        assertEquals(2, saved["rowSpan"])
+
+        val reopenedArgs = options(saved).putExtra(KeyEditorForm.EXTRA_LAYOUT_NAME, "rime")
+            .putExtra(KeyEditorForm.EXTRA_IS_TEXT_EDITING_LAYOUT, true)
+        val reopened = KeyEditorForm(activity, reopenedArgs)
+        val reopenedDraft = reopened.validatedDraft(false)!!
+        assertEquals(1, reopenedDraft["column"])
+        assertEquals(2, reopenedDraft["columnSpan"])
+        assertEquals(2, reopenedDraft["rowSpan"])
+    }
+
     @Test fun textEditingLayoutFiltersStickyKeysAndKeepsSelectedConfigValuesAfterRecreation() = page { activity ->
         val args = options(mapOf(
             "type" to "AlphabetKey", "main" to "a", "alt" to "A",
@@ -506,7 +600,8 @@ class KeyEditorFormTest {
         var emitted: Map<String, Any?>? = null
         inspector.onDraft = { emitted = it }
         inspector.bind(EditorKeyPosition(0, 0), mapOf("type" to "AlphabetKey", "main" to "a", "alt" to "A"),
-            Intent().putExtra(KeyEditorForm.EXTRA_LAYOUT_NAME, "text_editor"))
+            Intent().putExtra(KeyEditorForm.EXTRA_LAYOUT_NAME, "rime")
+                .putExtra(KeyEditorForm.EXTRA_IS_TEXT_EDITING_LAYOUT, true))
         activity.setContentView(inspector)
         assertFalse(typeOptions(typeSpinner(inspector)).any { it.type == "StickyModifierKey" })
         inspector.descendants.filterIsInstance<EditText>().first { it.text.toString() == "a" }.setText("b")

@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="text_editing_layout_override_title">文字編輯版面</string>
+    <string name="text_editing_layout_override_auto">自動（依目前設定檔識別）</string>
+    <string name="text_editing_layout_override_builtin">內建一般版面</string>
+    <string name="text_editing_layout_override_auto_summary">自動：%1$s</string>
+    <string name="text_editing_layout_override_unavailable">%1$s（目前設定檔中無法使用）</string>
     <string name="app_name_release">靓企鹅·中州韵</string>
     <string name="app_name_debug">靓企鹅·中州韵 (Debug)</string>
     <string name="save">儲存</string>
@@ -101,8 +106,8 @@
     <string name="text_editing_cursor_prompt_selecting">觸控板選取中提示</string>
     <string name="text_editing_cursor_prompt_release_selection">觸控板結束選取提示</string>
     <string name="text_editing_prompt_default">留空則使用內建提示文字</string>
-    <string name="text_editing_edit_layout">編輯 Foxy 底部版面</string>
-    <string name="text_editing_edit_layout_summary">在鍵盤自訂中編輯 text_editor 版面</string>
+    <string name="text_editing_edit_layout">編輯文字編輯版面</string>
+    <string name="text_editing_edit_layout_summary">一般風格優先開啟指定或自動配對的版面，無配對時使用通用 text_editor；Foxy 一律固定使用 text_editor 底欄。</string>
     <string name="text_keyboard_layout_copy_source_text_editor">text_editor（文字編輯）</string>
     <string name="text_editing_abc">ABC</string>
     <string name="text_editing_select_all_short">全選</string>
@@ -322,6 +327,7 @@
     <string name="space_behavior_enumerate">輪換目前啟用的 Rime 方案</string>
     <string name="space_behavior_activate">在目前啟用的 Rime 方案與第一個方案間切換</string>
     <string name="space_behavior_picker">顯示 Rime 方案選單</string>
+    <string name="space_behavior_input_method_picker">顯示選擇輸入法對話框</string>
     <string name="space_behavior_voice_input">切換到語音輸入</string>
     <string name="space_behavior_voice_input_hold">按住說話</string>
     <string name="space_key_label_mode">空格鍵標籤樣式</string>
@@ -440,6 +446,7 @@
     <string name="table_dict_replace_message">碼表字典 \"%1$s\" 已存在。您可以匯入新字典並覆蓋原字典。</string>
     <string name="_cannot_be_empty">%1$s不能為空</string>
     <string name="clipboard_mask_sensitive">隱藏敏感訊息（如密碼）</string>
+    <string name="clipboard_hide_favorites_in_all">在「全部」分頁中隱藏收藏項目</string>
     <string name="open_rime_user_data_dir">即將開啟應用資料目錄。RIME 使用者資料目錄位於「data」下，並取決於目前目錄設定。</string>
     <string name="generic_multiselect_min">至少需要選擇 %1$d 項。</string>
     <string name="space_swipe_move_cursor">划動空格以移動游標</string>
@@ -560,7 +567,7 @@
     <string name="text_keyboard_layout_key_type_comma">逗號鍵</string>
     <string name="text_keyboard_layout_key_type_language">中英文鍵</string>
     <string name="text_keyboard_layout_key_type_space">空格鍵</string>
-    <string name="text_keyboard_layout_key_type_symbol">符號鍵</string>
+    <string name="text_keyboard_layout_key_type_symbol">句號鍵</string>
     <string name="text_keyboard_layout_key_type_return">換行鍵</string>
     <string name="text_keyboard_layout_key_type_backspace">退格鍵</string>
     <string name="text_keyboard_layout_key_type_numpad">小鍵盤數字鍵</string>
@@ -570,7 +577,7 @@
     <string name="text_keyboard_layout_placeholder_custom_color">自訂顏色</string>
     <string name="text_keyboard_layout_key_label_placeholder">·</string>
     <string name="text_keyboard_layout_key_type_macro">巨集鍵</string>
-    <string name="text_keyboard_layout_key_type_sticky_modifier">黏滯修飾鍵（Ctrl/Shift/Alt）</string>
+    <string name="text_keyboard_layout_key_type_sticky_modifier">黏滯修飾鍵</string>
     <string name="text_keyboard_layout_sticky_modifier">修飾鍵</string>
     <string name="text_keyboard_layout_key_type_unavailable">%1$s（目前配置無法使用）</string>
     <string name="text_keyboard_layout_key_type_unavailable_message">目前配置不支援此按鍵類型，請選擇其他類型。</string>
@@ -584,6 +591,8 @@
     <string name="text_keyboard_layout_key_alt_text_color">副字元顏色</string>
     <string name="text_keyboard_layout_key_background_color">背景顏色</string>
     <string name="text_keyboard_layout_key_shadow_color">陰影顏色</string>
+    <string name="text_keyboard_layout_key_active_background_color">啟用背景色</string>
+    <string name="text_keyboard_layout_key_active_text_color">啟用文字色</string>
     <string name="text_keyboard_layout_key_color_mode_theme">跟隨主題</string>
     <string name="text_keyboard_layout_key_color_mode_custom">自訂顏色</string>
     <string name="text_keyboard_layout_key_color_mode_theme_key_pick">引用主題顏色</string>

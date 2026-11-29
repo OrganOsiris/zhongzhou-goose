@@ -112,6 +112,14 @@ abstract class BaseKeyboard(
     private val previewMacroInput = MacroInputController { Timber.w(it, "Macro key cleanup failed") }
     private var observedStickyModifierController: StickyModifierController? = null
     private val stickyModifierChangeListener: () -> Unit = { refreshStickyModifierAppearance() }
+    /**
+     * 当前绑定为粘滞键的视图。
+     *
+     * 状态变化只更新这几枚键，而不是每次点亮都遍历整块键盘（含行缓存）：
+     * 粘滞键通常只有 1~2 枚，遍历全部行在按键抬手路径上是纯浪费。
+     * 缓存行里的视图也在集合里，切回该层时不需要额外刷新；视图被回收后由弱引用清掉。
+     */
+    private val stickyModifierViews = WeakHashMap<KeyView, Unit>()
     private var dispatchingMacroKeyAction = false
     private val statisticsKeys = WeakHashMap<KeyView, Unit>()
     private var statisticsLayout: org.fcitx.fcitx5.android.data.stats.StatsLayout? = null
@@ -123,6 +131,12 @@ abstract class BaseKeyboard(
         val editor: org.fcitx.fcitx5.android.input.EditorSessionTracker.Token?
     )
 
+    /**
+     * 「落字」上屏特效的注册回调句柄。detach 时用它精确注销自己注册的监听，
+     * 避免误伤同窗口里的其它键盘实例（TextKeyboard / NumberKeyboard 会互相切换）。
+     */
+    private var commitTextEffectListener: ((String) -> Unit)? = null
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         syncStickyModifierController()
@@ -130,14 +144,23 @@ abstract class BaseKeyboard(
         // 「落字」上屏特效：注册上屏回调。lambda 每次读取 keyEffectView 字段，
         // 因此 reloadLayout 重建特效层后仍指向最新实例。
         // 语音等 provider 可能在后台线程上屏，统一 post 到主线程再绘制。
-        getService()?.onCommitTextForEffect = { text ->
-            post { keyEffectView?.onCommitText(text) }
+        // 触发前先 refreshEffectPrefs()：设置页刚打开的开关必须立刻生效，
+        // 不能依赖建键盘时定格的状态。
+        commitTextEffectListener?.let { getService()?.onCommitTextForEffectListeners?.remove(it) }
+        val listener: (String) -> Unit = { text ->
+            post {
+                refreshEffectPrefs()
+                keyEffectView?.onCommitText(text)
+            }
         }
+        commitTextEffectListener = listener
+        getService()?.onCommitTextForEffectListeners?.add(listener)
     }
 
     override fun onDetachedFromWindow() {
         // 注销上屏回调，避免键盘移除后仍持有本 View。
-        getService()?.onCommitTextForEffect = null
+        commitTextEffectListener?.let { getService()?.onCommitTextForEffectListeners?.remove(it) }
+        commitTextEffectListener = null
         observedStickyModifierController?.removeListener(stickyModifierChangeListener)
         observedStickyModifierController = null
         previewMacroInput.cancelAll()
@@ -677,33 +700,21 @@ abstract class BaseKeyboard(
         auxBarKeyAdapter = null
         mainGridContainer = null
         cachedWaterRippleColor = null
-        val effectPrefs = ThemeManager.prefs
-        val customEffectColor = effectCustomColor()
-
         keyboardWaterRippleView = KeyboardWaterRippleView(context).also { rippleView ->
             add(rippleView, lParams(matchParent, matchParent))
         }
         // 特效层先加水波纹，但在 reloadLayout 末尾统一 bringToFront() 置于最顶层：
         // Android 按添加顺序绘制兄弟 View，若停在现状会被随后 add 的按键行/辅助栏盖住。
-        // 落字独立于按键特效：任一开关打开就创建这一层。
-        keyEffectView = null
-        if (effectPrefs.keyEffectEnabled.getValue() || effectPrefs.landedEffectEnabled.getValue()) {
-            keyEffectView = KeyEffectView(context).also { effectView ->
-                effectView.style = effectPrefs.keyEffectStyle.getValue()
-                effectView.landedEnabled = effectPrefs.landedEffectEnabled.getValue()
-                effectView.landedDirection = effectPrefs.landedEffectDirection.getValue()
-                effectView.setSpeed(effectPrefs.keyEffectSpeed.getValue() / 100f)
-                effectView.setDensity(effectPrefs.keyEffectDensity.getValue() / 100f)
-                effectView.accentColor = (customEffectColor ?: theme.accentKeyBackgroundColor).let {
-                    android.graphics.Color.argb(
-                        255,
-                        android.graphics.Color.red(it),
-                        android.graphics.Color.green(it),
-                        android.graphics.Color.blue(it)
-                    )
-                }
-                add(effectView, lParams(matchParent, matchParent))
-            }
+        //
+        // ⚠️ 特效层必须**无条件创建**，不能按开关决定：
+        // 键盘实例由 KeyboardWindow 缓存复用，reloadLayout() 只在首次创建时跑一次；
+        // 用户在设置里打开「落字/指尖生花」开关并不会触发键盘重建。
+        // 若在这里按当时的开关值决定是否创建，用户装包（开关默认关）后再开开关，
+        // 特效层将永远是 null，表现为「开关打开但完全看不到效果」。
+        // 开关状态改为在触发时实时从偏好读取（见 refreshEffectPrefs / requestKeyEffect）。
+        keyEffectView = KeyEffectView(context).also { effectView ->
+            refreshEffectPrefs()
+            add(effectView, lParams(matchParent, matchParent))
         }
         spaceKeys.clear()
         // Drop queued recreations *before* releasing touch targets: that release flushes the
@@ -1665,7 +1676,38 @@ abstract class BaseKeyboard(
     /**
      * 指尖生花：和水波纹共用窗口坐标换算，但由独立回调触发，不依赖水波纹开关。
      */
+    /**
+     * 从偏好刷新特效层状态。
+     *
+     * 必须在每次触发特效前调用：键盘实例是缓存复用的，设置页改开关不会重建键盘，
+     * 只有实时读取才能让「刚打开的开关」立刻生效。
+     */
+    private fun refreshEffectPrefs() {
+        val effectView = keyEffectView ?: return
+        val effectPrefs = ThemeManager.prefs
+        // 按键特效总开关关闭时，样式一律视为关闭，避免只关开关却仍有粒子冒出。
+        effectView.style = if (effectPrefs.keyEffectEnabled.getValue()) {
+            effectPrefs.keyEffectStyle.getValue()
+        } else {
+            KeyEffectStyle.OFF
+        }
+        effectView.landedEnabled = effectPrefs.landedEffectEnabled.getValue()
+        effectView.landedDirection = effectPrefs.landedEffectDirection.getValue()
+        effectView.setSpeed(effectPrefs.keyEffectSpeed.getValue() / 100f)
+        effectView.setDensity(effectPrefs.keyEffectDensity.getValue() / 100f)
+        val customEffectColor = effectCustomColor()
+        effectView.accentColor = (customEffectColor ?: theme.accentKeyBackgroundColor).let {
+            android.graphics.Color.argb(
+                255,
+                android.graphics.Color.red(it),
+                android.graphics.Color.green(it),
+                android.graphics.Color.blue(it)
+            )
+        }
+    }
+
     private fun requestKeyEffect(view: View) {
+        refreshEffectPrefs()
         val effectView = keyEffectView ?: return
         val cx: Float
         val cy: Float
@@ -1803,18 +1845,28 @@ abstract class BaseKeyboard(
 
     private fun refreshStickyModifierAppearance(view: KeyView) {
         val modifier = view.stickyModifier
-        view.isActivated = modifier != null &&
-            getService()?.stickyModifiers?.isLatched(modifier) == true
+        if (modifier == null) {
+            view.isActivated = false
+            return
+        }
+        // 键面只按真实状态点亮；按下反馈交给通用按压高亮。
+        val latched = getService()?.stickyModifiers?.isLatched(modifier) == true
+        view.isActivated = latched
     }
 
     private fun refreshStickyModifierAppearance() {
-        forEachKeyViewIncludingCachedRows(::refreshStickyModifierAppearance)
+        val controller = getService()?.stickyModifiers
+        stickyModifierViews.keys.toList().forEach { view ->
+            val modifier = view.stickyModifier ?: return@forEach
+            view.isActivated = controller?.isLatched(modifier) == true
+        }
     }
 
     fun refreshIconTheme() {
         forEachKeyViewIncludingCachedRows { keyView ->
             when (keyView) {
                 is AltTextKeyView -> keyView.reapplyIconThemeOverride()
+                is IconTextKeyView -> keyView.reapplyIconThemeOverride()
                 is ImageAltTextKeyView -> keyView.reapplyIconThemeOverride()
                 is ImageTextKeyView -> keyView.reapplyIconThemeOverride()
                 is ImageKeyView -> keyView.reapplyIconThemeOverride()
@@ -1896,7 +1948,9 @@ abstract class BaseKeyboard(
             is KeyDef.Appearance.AltText -> AltTextKeyView(context, theme, activeAppearance, horizontalGapScale, activeDef.effectiveIconSlot)
             is KeyDef.Appearance.ImageAltText -> ImageAltTextKeyView(context, theme, activeAppearance, horizontalGapScale, activeDef.effectiveIconSlot)
             is KeyDef.Appearance.ImageText -> ImageTextKeyView(context, theme, activeAppearance, horizontalGapScale, activeDef.effectiveIconSlot)
-            is KeyDef.Appearance.Text -> TextKeyView(context, theme, activeAppearance, horizontalGapScale)
+            is KeyDef.Appearance.Text -> activeDef.effectiveIconSlot?.let { slot ->
+                IconTextKeyView(context, theme, activeAppearance, horizontalGapScale, slot)
+            } ?: TextKeyView(context, theme, activeAppearance, horizontalGapScale)
             is KeyDef.Appearance.Image -> ImageKeyView(
                 context,
                 theme,
@@ -2691,6 +2745,10 @@ abstract class BaseKeyboard(
         }
     }.apply {
         directionalSwipeLabels = source.directionalSwipeLabels
+        activeBackgroundColor = source.activeBackgroundColor
+        activeBackgroundColorMonet = source.activeBackgroundColorMonet
+        activeTextColor = source.activeTextColor
+        activeTextColorMonet = source.activeTextColorMonet
     }
 
     private fun applyAppearance(view: KeyView, appearance: KeyDef.Appearance) {
@@ -2717,6 +2775,10 @@ abstract class BaseKeyboard(
             }
             is ToolbarTextKeyView -> if (appearance is KeyDef.Appearance.ToolbarText) {
                 view.label.text = appearance.displayText
+            }
+            is IconTextKeyView -> if (appearance is KeyDef.Appearance.Text) {
+                view.mainText.text = appearance.displayText
+                view.reapplyIconThemeOverride()
             }
             is TextKeyView -> if (appearance is KeyDef.Appearance.Text) {
                 view.mainText.text = appearance.displayText
@@ -2746,6 +2808,7 @@ abstract class BaseKeyboard(
             }
             oldOnGestureListener.onGesture(currentView, event)
         }
+        // 离开窗口/行复用时收尾未抬手的手势，避免 pending 状态跨视图泄漏。
         view.onCancelGesturesListener = { currentView ->
             finishStickyModifierGesture(currentView as KeyView, clickEligible = false, cancelled = true)
         }
@@ -2784,6 +2847,9 @@ abstract class BaseKeyboard(
             .mapNotNull { (it as? KeyDef.Behavior.Press)?.action as? StickyModifierAction }
             .firstOrNull()
         view.stickyModifier = stickyAction?.modifier
+        if (stickyAction != null) stickyModifierViews[view] = Unit else stickyModifierViews.remove(view)
+        // 粘滞键点亮时的键面颜色由专门的激活配色表达；按下时照常走通用按压高亮。
+        view.setStickyActive(stickyAction != null)
         refreshStickyModifierAppearance(view)
 
         val interactive = behaviors.isNotEmpty() || !popup.isNullOrEmpty()
@@ -2837,7 +2903,11 @@ abstract class BaseKeyboard(
                     view.swipeThresholdY = inputSwipeThreshold
                     val oldOnGestureListener = view.onGestureListener ?: OnGestureListener.Empty
                     view.onGestureListener = OnGestureListener { currentView, event ->
-                        when (event.type) {
+                        // 先交给内层监听器：粘滞键在 Up 上收尾 pending 手势，滑动消费
+                        // 不能短路这次投递，否则 stickyModifierGesture 会一直挂起，
+                        // 下一次按下被当成重复手势而忽略。
+                        val innerConsumed = oldOnGestureListener.onGesture(currentView, event)
+                        val swipeConsumed = when (event.type) {
                             GestureType.Up -> {
                                 val action = selectSwipeAction(currentView, event.totalY, it)
                                 if (!event.consumed && action != null) {
@@ -2850,7 +2920,8 @@ abstract class BaseKeyboard(
                                 }
                             }
                             else -> false
-                        } || oldOnGestureListener.onGesture(currentView, event)
+                        }
+                        innerConsumed || swipeConsumed
                     }
                 }
                 is KeyDef.Behavior.DoubleTap -> {

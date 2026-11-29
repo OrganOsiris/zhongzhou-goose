@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="text_editing_layout_override_title">テキスト編集レイアウト</string>
+    <string name="text_editing_layout_override_auto">自動（現在のプロファイルから検出）</string>
+    <string name="text_editing_layout_override_builtin">内蔵の標準レイアウト</string>
+    <string name="text_editing_layout_override_auto_summary">自動：%1$s</string>
+    <string name="text_editing_layout_override_unavailable">%1$s（現在のプロファイルでは利用できません）</string>
     <string name="app_name_release">Fcitx5.fx.rime</string>
     <string name="app_name_debug">Fcitx5.fx.rime (デバッグ)</string>
     <string name="save">保存</string>
@@ -231,6 +236,7 @@
     <string name="space_behavior_enumerate">有効な Rime スキーマを順に切り替える</string>
     <string name="space_behavior_activate">現在の Rime スキーマと最初のスキーマを切り替える</string>
     <string name="space_behavior_picker">Rime スキーマメニューを表示</string>
+    <string name="space_behavior_input_method_picker">入力方法の選択ダイアログを表示</string>
     <string name="space_behavior_voice_input">音声入力に切り替える</string>
     <string name="space_behavior_voice_input_hold">Voice input (hold to talk)</string>
     <string name="show_lang_switch_key">言語切り替えキーを表示する</string>
@@ -354,6 +360,8 @@
     <string name="text_keyboard_layout_key_alt_text_color">副文字色</string>
     <string name="text_keyboard_layout_key_background_color">背景色</string>
     <string name="text_keyboard_layout_key_shadow_color">影の色</string>
+    <string name="text_keyboard_layout_key_active_background_color">アクティブ背景</string>
+    <string name="text_keyboard_layout_key_active_text_color">アクティブ文字</string>
     <string name="text_keyboard_layout_key_color_mode_theme">テーマに従う</string>
     <string name="text_keyboard_layout_key_color_mode_custom">カスタム色</string>
     <string name="text_keyboard_layout_key_color_mode_theme_key_pick">テーマ色を使用</string>
@@ -640,6 +648,7 @@
     <string name="clear_clp_db_confirm">クリップボードデータベースがピン留めされた項目を含めて完全に消去されます。続行しますか？</string>
     <string name="clipboard_entry_radius">クリップボード項目の角丸半径</string>
     <string name="clipboard_mask_sensitive">機密情報（パスワードなど）を非表示</string>
+    <string name="clipboard_hide_favorites_in_all">「すべて」タブにお気に入りを表示しない</string>
     <string name="clipboard_return_after_paste">貼り付け後にキーボードに戻る</string>
     <string name="clipboard_suggestion">クリップボードヒントを表示</string>
     <string name="confirm_import_user_data">ユーザーデータをインポートすると、ローカルの設定と入力履歴が上書きされ、アプリの再起動後に有効になります。続行しますか？</string>

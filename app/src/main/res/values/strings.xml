@@ -101,6 +101,11 @@
     <string name="text_editing_style">Text editing style</string>
     <string name="text_editing_style_default">Default style</string>
     <string name="text_editing_style_foxy_swipe">Foxy swipe style</string>
+    <string name="text_editing_layout_override_title">Text editing layout</string>
+    <string name="text_editing_layout_override_auto">Automatic (detect from current profile)</string>
+    <string name="text_editing_layout_override_builtin">Built-in regular layout</string>
+    <string name="text_editing_layout_override_auto_summary">Automatic: %1$s</string>
+    <string name="text_editing_layout_override_unavailable">%1$s (unavailable in current profile)</string>
     <string name="text_editing_cursor_step">Foxy cursor step</string>
     <string name="text_editing_cursor_long_press_delay">Foxy long-press selection delay</string>
     <string name="text_editing_cursor_prompt_move">Cursor pad movement prompt</string>
@@ -108,8 +113,8 @@
     <string name="text_editing_cursor_prompt_selecting">Cursor pad selecting prompt</string>
     <string name="text_editing_cursor_prompt_release_selection">Cursor pad selection release prompt</string>
     <string name="text_editing_prompt_default">Leave empty to use the built-in prompt</string>
-    <string name="text_editing_edit_layout">Edit Foxy bottom layout</string>
-    <string name="text_editing_edit_layout_summary">Edit the text_editor layout in keyboard customization</string>
+    <string name="text_editing_edit_layout">Edit text editing layout</string>
+    <string name="text_editing_edit_layout_summary">Regular style opens the selected or automatically matched layout, or the general text_editor layout when none matches; Foxy always uses its fixed text_editor bar.</string>
     <string name="text_keyboard_layout_copy_source_text_editor">text_editor (Text Editing)</string>
     <string name="text_editing_abc">ABC</string>
     <string name="text_editing_select_all_short">All</string>
@@ -185,7 +190,6 @@
     <string name="key_effect_ripple">Ripple</string>
     <string name="key_effect_twinkle">Twinkle</string>
     <string name="key_effect_heartbeat">Heartbeat</string>
-    <string name="key_effect_code_flower">Blooming Code</string>
     <string name="key_effect_random">Random</string>
     <string name="key_effect_custom_color_enabled">Use custom key-effect color</string>
     <string name="key_effect_custom_color">Key-effect color</string>
@@ -416,6 +420,7 @@
     <string name="space_behavior_enumerate">Cycle through enabled Rime schemas</string>
     <string name="space_behavior_activate">Toggle between the current and first enabled Rime schema</string>
     <string name="space_behavior_picker">Show Rime schema menu</string>
+    <string name="space_behavior_input_method_picker">Show input method picker dialog</string>
     <string name="space_behavior_voice_input">Switch to voice input</string>
     <string name="space_behavior_voice_input_hold">Voice input (hold to talk)</string>
     <string name="space_key_label_mode">Space key label style</string>
@@ -568,6 +573,7 @@
     <string name="table_dict_replace_message">Dictionary of table-based input method \"%1$s\" exists. You may import a new dict and replace it.</string>
     <string name="_cannot_be_empty">%1$s cannot be empty</string>
     <string name="clipboard_mask_sensitive">Mask sensitive data (such as passwords)</string>
+    <string name="clipboard_hide_favorites_in_all">Hide favorites in the All tab</string>
     <string name="open_rime_user_data_dir">Application data directory will be opened. RIME user data directory is inside \"data\" and depends on the current profile.</string>
     <string name="generic_multiselect_min">At least %1$d item(s) must be selected.</string>
     <string name="space_swipe_move_cursor">Swipe on space key to move cursor</string>
@@ -746,7 +752,7 @@
     <string name="text_keyboard_layout_placeholder_custom_color">Custom colors</string>
     <string name="text_keyboard_layout_key_label_placeholder">·</string>
     <string name="text_keyboard_layout_key_type_macro">macro (custom action)</string>
-    <string name="text_keyboard_layout_key_type_sticky_modifier">sticky modifier (Ctrl/Shift/Alt)</string>
+    <string name="text_keyboard_layout_key_type_sticky_modifier">sticky modifier</string>
     <string name="text_keyboard_layout_sticky_modifier">Modifier</string>
     <string name="text_keyboard_layout_key_type_unavailable">%1$s (unavailable in this layout)</string>
     <string name="text_keyboard_layout_key_type_unavailable_message">This key type is unavailable in this layout. Choose another type.</string>
@@ -775,6 +781,8 @@
     <string name="text_keyboard_layout_key_alt_text_color">Secondary Text Color</string>
     <string name="text_keyboard_layout_key_background_color">Background Color</string>
     <string name="text_keyboard_layout_key_shadow_color">Shadow Color</string>
+    <string name="text_keyboard_layout_key_active_background_color">Active Background</string>
+    <string name="text_keyboard_layout_key_active_text_color">Active Text</string>
     <string name="text_keyboard_layout_key_color_mode_theme">Follow Theme</string>
     <string name="text_keyboard_layout_key_color_mode_custom">Custom Color</string>
     <string name="text_keyboard_layout_key_color_mode_theme_key_pick">Use Theme Color</string>

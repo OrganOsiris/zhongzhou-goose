@@ -37,8 +37,7 @@ private data class Particle(
     val lifeMs: Long,
     val color: Int,
     val angle: Float,
-    val spin: Float,
-    val glyph: Char? = null
+    val spin: Float
 )
 
 /**
@@ -104,7 +103,14 @@ class KeyEffectView @JvmOverloads constructor(
     /** 当前生效样式，由外部（偏好设置）设置。 */
     var style: KeyEffectStyle = KeyEffectStyle.OFF
 
-    /** 「落字」上屏特效开关，独立于按键特效。 */
+    /**
+     * 「落字」上屏特效开关，独立于按键特效。
+     *
+     * 注意：这里由外部在**每次绘制/触发时**重新读取偏好，而不是在 View 创建时定格。
+     * 原因：键盘实例由 KeyboardWindow 缓存复用，只在首次创建时跑 reloadLayout()；
+     * 用户在设置里打开开关后并不会触发键盘重建，若把开关定格在创建时，
+     * 特效层会永久处于「关闭」状态，用户表现为「开关打开但完全看不到效果」。
+     */
     var landedEnabled: Boolean = false
 
     /** 「落字」飘散方向，默认向上。 */
@@ -143,24 +149,25 @@ class KeyEffectView @JvmOverloads constructor(
     }
 
     /**
-     * 「落字」上屏入口：[text] 是本次上屏的文本。只取其中的汉字（CJK 基本区），
-     * 逐字生成一个文字粒子，从键盘中部沿 [landedDirection] 飘散并淡出。
+     * 「落字」上屏入口：[text] 是本次上屏的文本。取其中的汉字（CJK 统一表意文字，
+     * 含基本区 U+4E00–U+9FFF 与扩展 A/B/C 区），逐字生成一个文字粒子，
+     * 从键盘中部沿 [landedDirection] 飘散并淡出。
      *
      * 与按键特效完全独立：即使 style == OFF，只要 landedEnabled 开启就会绘制。
      */
     fun onCommitText(text: String) {
         if (!landedEnabled || width <= 0 || height <= 0) return
-        val chars = text.filter { it in '\u4E00'..'\u9FFF' }
+        val chars = text.filter { isCjk(it) }
         if (chars.isEmpty()) return
         val now = SystemClock.uptimeMillis()
         val life = (LANDED_LIFE_MS / speedFactor).toLong()
         val r = Random(now.toInt() xor text.hashCode())
-        val size = (height * 0.075f).coerceIn(28f, 76f)
+        val size = (height * 0.11f).coerceIn(34f, 96f)
 
-        // 起点：键盘中部偏下的一小片区域，横向铺开，避免所有字叠在一点。
+        // 起点：键盘中部偏上，横向铺开，避免所有字叠在一点。
         val originX = width * 0.5f
-        val originY = height * 0.62f
-        val spreadX = width * 0.30f
+        val originY = height * 0.55f
+        val spreadX = width * 0.34f
         val speed = height * 0.55f / speedFactor
 
         val particles = chars.map { ch ->
@@ -205,9 +212,9 @@ class KeyEffectView @JvmOverloads constructor(
         fun p(
             x: Float, y: Float, vx: Float, vy: Float, size: Float,
             color: Int = accentColor, angle: Float = 0f, spin: Float = 0f,
-            glyph: Char? = null, lifeMul: Float = 1f
+            lifeMul: Float = 1f
         ) = Particle(
-            x, y, vx, vy, size, now, (life * lifeMul).toLong(), color, angle, spin, glyph
+            x, y, vx, vy, size, now, (life * lifeMul).toLong(), color, angle, spin
         )
 
         return when (style) {
@@ -289,19 +296,6 @@ class KeyEffectView @JvmOverloads constructor(
                 }
             }
 
-            KeyEffectStyle.CODE_FLOWER -> {
-                // 码上生花：按键字符化作飘散的字
-                val chars = "花好月圆码上生花输入如飞"
-                val count = (8 * density).toInt()
-                (0 until count).map { i ->
-                    val a = (i / count.toFloat()) * 2f * PI_F
-                    val sp = scale * (0.3f + r.nextFloat() * 0.4f)
-                    p(cx, cy, cos(a.toDouble()).toFloat() * sp, sin(a.toDouble()).toFloat() * sp - scale * 0.2f,
-                        scale * 0.16f, angle = a, spin = (r.nextFloat() - 0.5f) * 0.01f,
-                        glyph = chars[i % chars.length])
-                }
-            }
-
             KeyEffectStyle.OFF, KeyEffectStyle.RANDOM -> emptyList()
         }
     }
@@ -342,7 +336,6 @@ class KeyEffectView @JvmOverloads constructor(
                 KeyEffectStyle.TWINKLE -> drawTwinkle(canvas, batch, t, alpha)
                 KeyEffectStyle.HEARTBEAT -> drawHearts(canvas, batch, t, alpha)
                 KeyEffectStyle.INK_WASH -> drawInk(canvas, batch, t, alpha)
-                KeyEffectStyle.CODE_FLOWER -> drawGlyphs(canvas, batch, t, alpha)
                 else -> drawParticles(canvas, batch, t, alpha)
             }
         }
@@ -463,23 +456,19 @@ class KeyEffectView @JvmOverloads constructor(
         }
     }
 
-    private fun drawGlyphs(canvas: Canvas, batch: HitBatch, t: Float, alpha: Int) {
-        paint.style = Paint.Style.FILL
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = batch.particles.firstOrNull()?.size ?: height * 0.06f
-        for (p in batch.particles) {
-            val ch = p.glyph ?: continue
-            val (x, y) = particlePos(p, t)
-            paint.color = colorAlpha(p.color, alpha)
-            canvas.save()
-            canvas.translate(x, y)
-            canvas.rotate((p.angle + p.spin * t * 100f).toDegrees())
-            canvas.drawText(ch.toString(), 0f, paint.textSize * 0.35f, paint)
-            canvas.restore()
-        }
-    }
-
     private fun Float.toDegrees(): Float = (this * 180f / PI_F)
+
+    /**
+     * 是否为汉字（CJK 统一表意文字）。
+     * 覆盖基本区 U+4E00–U+9FFF、扩展 A U+3400–U+4DBF、扩展 B U+20000–U+2A6DF、
+     * 扩展 C U+2A700–U+2EBEF，以及兼容汉字 U+F900–U+FAFF。
+     */
+    private fun isCjk(ch: Char): Boolean = when (ch) {
+        in '\u4E00'..'\u9FFF' -> true
+        in '\u3400'..'\u4DBF' -> true
+        in '\uF900'..'\uFAFF' -> true
+        else -> false
+    } || (ch.code in 0x20000..0x2A6DF) || (ch.code in 0x2A700..0x2EBEF)
 
     /** 清空所有正在播放的特效（键盘重建时调用）。 */
     fun clear() {
