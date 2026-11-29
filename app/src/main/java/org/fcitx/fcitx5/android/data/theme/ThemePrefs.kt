@@ -14,6 +14,8 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceCategory
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceEnum
+import org.fcitx.fcitx5.android.input.keyboard.KeyEffectStyle
+import org.fcitx.fcitx5.android.input.keyboard.LandedDirection
 
 class ThemePrefs(sharedPreferences: SharedPreferences) :
     ManagedPreferenceCategory(R.string.theme, sharedPreferences) {
@@ -44,6 +46,112 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
     val specialKeyOvalShape = switch(R.string.special_key_oval_shape, "special_key_oval_shape", true)
 
     val keyRippleEffect = switch(R.string.key_ripple_effect, "key_ripple_effect", false)
+
+    // 「指尖生花」按键特效：默认关闭，避免改变官方键盘的原有观感。
+    val keyEffectEnabled = switch(R.string.key_effect_enable, "key_effect_enabled", false)
+
+    val keyEffectStyle = enumList(
+        R.string.key_effect_style,
+        "key_effect_style",
+        KeyEffectStyle.OFF,
+        enableUiOn = { keyEffectEnabled.getValue() },
+        // 旧版本用户若选过已删除的「潮汐」，解码时安全回退为关闭，避免崩溃
+        legacyValues = mapOf("TIDE" to KeyEffectStyle.OFF)
+    )
+
+    val keyEffectSpeed = int(
+        R.string.key_effect_speed,
+        "key_effect_speed",
+        100,
+        30,
+        300,
+        "%",
+        10,
+        enableUiOn = { keyEffectEnabled.getValue() }
+    )
+
+    val keyEffectDensity = int(
+        R.string.key_effect_density,
+        "key_effect_density",
+        100,
+        30,
+        200,
+        "%",
+        10,
+        enableUiOn = { keyEffectEnabled.getValue() }
+    )
+
+    // 按键光效自定义主色：关闭时跟随主题强调色；随机色开启时本项不生效。
+    val keyEffectCustomColorEnabled = switch(
+        R.string.key_effect_custom_color_enabled,
+        "key_effect_custom_color_enabled",
+        false
+    )
+
+    val keyEffectCustomColor = string(
+        R.string.key_effect_custom_color,
+        "key_effect_custom_color",
+        "#FF9AD8FF",
+        summary = R.string.key_effect_custom_color_summary,
+        enableUiOn = { keyEffectCustomColorEnabled.getValue() }
+    )
+
+    // 「落字」上屏特效：文字上屏时逐字飘散，默认关闭。
+    val landedEffectEnabled = switch(R.string.landed_effect_enable, "landed_effect_enabled", false)
+
+    val landedEffectDirection = enumList(
+        R.string.landed_effect_direction,
+        "landed_effect_direction",
+        LandedDirection.UP,
+        enableUiOn = { landedEffectEnabled.getValue() }
+    )
+
+    // 豆包「柔性反馈」：按键按下时的果冻形变，默认关闭。
+    val keyJellyEnabled = switch(R.string.key_jelly_enable, "key_jelly_enabled", false)
+
+    val keyJellyScale = int(
+        R.string.key_jelly_scale,
+        "key_jelly_scale",
+        50,
+        10,
+        80,
+        "%",
+        5,
+        enableUiOn = { keyJellyEnabled.getValue() }
+    )
+
+    val keyJellyDuration = int(
+        R.string.key_jelly_duration,
+        "key_jelly_duration",
+        500,
+        100,
+        1000,
+        "ms",
+        50,
+        enableUiOn = { keyJellyEnabled.getValue() }
+    )
+
+    val keyJellyTilt = int(
+        R.string.key_jelly_tilt,
+        "key_jelly_tilt",
+        0,
+        0,
+        90,
+        "°",
+        5,
+        enableUiOn = { keyJellyEnabled.getValue() }
+    )
+
+    val keyJellyBgSquash = int(
+        R.string.key_jelly_bg_squash,
+        "key_jelly_bg_squash",
+        75,
+        0,
+        100,
+        "%",
+        5,
+        enableUiOn = { keyJellyEnabled.getValue() }
+    )
 
     val moveMainTextForAltLabel = switch(
         R.string.move_main_text_for_alt_label,

@@ -29,6 +29,22 @@ abstract class ManagedPreferenceCategory(
         return pref
     }
 
+    protected fun string(
+        @StringRes
+        title: Int,
+        key: String,
+        defaultValue: String,
+        @StringRes
+        summary: Int? = null,
+        enableUiOn: (() -> Boolean)? = null
+    ): ManagedPreference.PString {
+        val pref = ManagedPreference.PString(sharedPreferences, key, defaultValue)
+        val ui = ManagedPreferenceUi.EditTextString(title, key, defaultValue, summary, enableUiOn)
+        pref.register()
+        ui.registerUi()
+        return pref
+    }
+
     protected fun stringSet(
         @StringRes
         title: Int,
@@ -71,10 +87,18 @@ abstract class ManagedPreferenceCategory(
         key: String,
         defaultValue: T,
         entryValues: List<T> = enumValues<T>().toList(),
+        /** 已删除的历史枚举值 → 替代值。仅传了本参数时启用容错解码。 */
+        legacyValues: Map<String, T> = emptyMap(),
         noinline enableUiOn: (() -> Boolean)? = null
     ): ManagedPreference.PStringLike<T> where T : Enum<T>, T : ManagedPreferenceEnum {
         val codec = object : ManagedPreference.StringLikeCodec<T> {
-            override fun decode(raw: String): T = enumValueOf(raw)
+            override fun decode(raw: String): T =
+                if (legacyValues.isEmpty()) {
+                    enumValueOf<T>(raw)
+                } else {
+                    runCatching { enumValueOf<T>(raw) }.getOrNull()
+                        ?: legacyValues[raw] ?: defaultValue
+                }
         }
         val entryLabels = entryValues.map { it.stringRes }
         return list(title, key, defaultValue, codec, entryValues, entryLabels, enableUiOn)
