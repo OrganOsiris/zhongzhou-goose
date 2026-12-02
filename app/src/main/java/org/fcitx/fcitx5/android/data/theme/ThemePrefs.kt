@@ -45,7 +45,35 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
 
     val specialKeyOvalShape = switch(R.string.special_key_oval_shape, "special_key_oval_shape", true)
 
-    val keyRippleEffect = switch(R.string.key_ripple_effect, "key_ripple_effect", false)
+    enum class KeyRippleMode(override val stringRes: Int) : ManagedPreferenceEnum {
+        None(R.string.none),
+        Spread(R.string.key_ripple_spread),
+        KeyOnly(R.string.key_ripple_key_only)
+    }
+
+    val keyRippleMode = enumList(R.string.key_ripple_mode, "key_ripple_mode", KeyRippleMode.None)
+
+    init {
+        val legacyKey = "key_ripple_effect"
+        if (sharedPreferences.contains(legacyKey)) {
+            sharedPreferences.edit {
+                if (!sharedPreferences.contains(keyRippleMode.key)) {
+                    val enabled = try {
+                        sharedPreferences.getBoolean(legacyKey, false)
+                    } catch (_: ClassCastException) {
+                        false
+                    }
+                    putString(keyRippleMode.key, if (enabled) KeyRippleMode.Spread.name else KeyRippleMode.None.name)
+                }
+                remove(legacyKey)
+            }
+        }
+    }
+
+    val wideKeyFaceIcons = switch(
+        R.string.wide_key_face_icons, "wide_key_face_icons", false,
+        summary = R.string.wide_key_face_icons_summary
+    )
 
     // 「指尖生花」按键特效：默认关闭，避免改变官方键盘的原有观感。
     val keyEffectEnabled = switch(R.string.key_effect_enable, "key_effect_enabled", false)
@@ -291,6 +319,15 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
     // 的 activeBackground。
     val candidateBarHighlightRadius =
         int(R.string.candidate_bar_highlight_radius, "candidate_bar_highlight_radius", 4, 0, 48, "dp")
+
+    // 旧版本的音节按钮使用 keyRadius。首次初始化时沿用当时的值，此后两项独立。
+    val auxBarRadius = int(R.string.aux_bar_radius, "aux_bar_radius", 12, 0, 48, "dp")
+
+    init {
+        if (!sharedPreferences.contains(auxBarRadius.key)) {
+            sharedPreferences.edit { putInt(auxBarRadius.key, keyRadius.getValue().coerceIn(0, 48)) }
+        }
+    }
 
     // 工具栏候选高亮**内部**的水平内边距（dp），即「高亮边框 ↔ 候选文字」的左右间距。
     // 作用于 CandidateItemUi 的高亮层（内层 content），独立候选窗口不受影响。0 表示文字

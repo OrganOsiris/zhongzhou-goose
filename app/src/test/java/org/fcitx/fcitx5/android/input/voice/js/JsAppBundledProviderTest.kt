@@ -41,7 +41,7 @@ class JsAppBundledProviderTest {
         val spec = JsVoiceProviders.builtInSpecOf("js:bilibili-translate")!!
         assertTrue(spec.builtIn)
         assertFalse(spec.hasVoice)
-        assertEquals("1.5", spec.version)
+        assertEquals("1.5.2-fx", spec.version)
         assertEquals(setOf("index-translate.bilibili.com"), spec.hosts)
         assertEquals("bilibili_translate", spec.apps.single().id)
         assertEquals("bilibili-translate.js", spec.originName)
@@ -64,7 +64,7 @@ class JsAppBundledProviderTest {
             JsVoiceProviders.reload()
             val spec = JsVoiceProviders.specOf("js:llm-assistant")!!
             assertTrue(spec.builtIn)
-            assertEquals("1.23.3-fx", spec.version)
+            assertEquals("1.24.0-fx", spec.version)
             assertTrue(JsVoiceProviders.readScript(spec).contains("lastResultRequest"))
             assertEquals("https://saved.example/v1", JsVoiceSettingsStore.value(spec.id, "customUrl"))
             assertEquals(script, JsVoicePluginStore.readScript("llm-assistant"))

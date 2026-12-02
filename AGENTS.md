@@ -29,7 +29,7 @@
 
 ## 开始修改前
 
-先查 `git status --short --branch`、`git branch -vv`、`git submodule status`、`git worktree list` 和远端，保留已有修改与暂存。上游默认分支为 `fx-rime-only`，fork 以现场为准。
+先查 `git status --short --branch`、`git branch -vv`、`git submodule status`、`git worktree list` 和远端，保留已有修改与暂存。`SandyYuR/Zhongzhou-Goose` 的默认分支为 `Zhongzhou-Goose`，fork 以现场为准。
 
 获取远端用 `git fetch --no-recurse-submodules --prune origin`，仅按需初始化 `native/rime-prelude`。找符号同时查生产调用和测试，文件存在不等于仍在使用。
 
@@ -56,7 +56,7 @@
 
 ## 构建与验证
 
-使用 Gradle Wrapper；工具链与 ABI 查 `build-logic/convention/src/main/kotlin/Versions.kt`，依赖查 `gradle/libs.versions.toml`。从仓库根执行（POSIX 示例）：
+使用 Gradle Wrapper：当前 Gradle `9.9.3`、AGP `9.5.3`、Kotlin `2.4.21`、KSP `2.3.14`，运行与编译使用 Java 17。KSP 使用修复并发符号丢失的补丁版本，不回退到上游依赖提交中的 `2.3.13`。其余工具链与 ABI 查 `build-logic/convention/src/main/kotlin/Versions.kt`，依赖查 `gradle/libs.versions.toml`；Wrapper 分发必须通过仓库固定的 SHA-256 校验。从仓库根执行（POSIX 示例）：
 
 ```sh
 ./prepare_personal_build.sh
@@ -80,6 +80,7 @@ SDK 按锁校验生成 `native/rime-sdk/`，首次准备后才离线，不改生
 | JS 宿主 API | 相关 JVM 测试 + Debug + 真实 bundled 脚本契约测试 |
 | 性能采样工具 | `python3 -m unittest discover -s tools/input-perf -p 'test_*.py' -v`；触摸探针改动另编译 AndroidTest |
 | JNI／native | 原生契约测试、出包、APK 白名单与链接审计 |
+| Gradle／AGP／Kotlin／KSP／构建约定升级 | 全量 `./gradlew --no-daemon -p build-logic :convention:test`，并用 `python3 tools/check-junit-results.py build-logic/convention/build/test-results/test/` 核对；应用 JVM、Debug、四 ABI Release、签名与 APK 门禁；有授权时补设备与远端 CI |
 | SDK 锁／下载器 | `./gradlew --no-daemon -p build-logic :convention:test --tests RimeSdkArchiveTest`；升级另核四 ABI 和设备 |
 | 文档站 | 构建、链接、历史完整性、目录、搜索五项检查，命令见[维护约定][docs] |
 
@@ -95,10 +96,10 @@ APK 门禁为 `tools/verify-direct-rime-apk.py`、`tools/audit-direct-rime-link.
 
 提交／推送／PR／发布、依赖变更与上传须明确授权；仅暂存指定文件，保护签名、数据和未知目录。保持线性历史，强推须授权并用 `--force-with-lease`；沿用仓库身份与中文提交风格。
 
-[manual]: https://sandyyur.github.io/fcitx5-android/maintainer/DIRECT_RIME_MAINTAINER_GUIDE_zh-CN
-[contracts]: https://sandyyur.github.io/fcitx5-android/maintainer/implementation/correctness-contracts
-[design]: https://sandyyur.github.io/fcitx5-android/maintainer/implementation/design-system
-[voice]: https://sandyyur.github.io/fcitx5-android/maintainer/implementation/js-voice-plugins
-[engine]: https://sandyyur.github.io/fcitx5-android/maintainer/engine-update
-[restore]: https://sandyyur.github.io/fcitx5-android/maintainer/implementation/user-data-restore
-[docs]: https://sandyyur.github.io/fcitx5-android/maintainer/documentation
+[manual]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/DIRECT_RIME_MAINTAINER_GUIDE_zh-CN
+[contracts]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/implementation/correctness-contracts
+[design]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/implementation/design-system
+[voice]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/implementation/js-voice-plugins
+[engine]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/engine-update
+[restore]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/implementation/user-data-restore
+[docs]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/documentation

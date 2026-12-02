@@ -158,6 +158,7 @@ class MainFragment : PaddingPreferenceFragment() {
                     SettingsRoute.InputMethodConfig(rimeSettingsTitle, "rime"),
                     R.string.settings_home_rime_engine_summary
                 )
+
             }
 
             addCategory(getString(R.string.settings_home_category_daily)) {

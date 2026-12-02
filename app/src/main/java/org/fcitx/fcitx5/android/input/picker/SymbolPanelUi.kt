@@ -32,6 +32,7 @@ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.config.ButtonIconFile
 import org.fcitx.fcitx5.android.input.font.FontProviders
@@ -222,7 +223,10 @@ class SymbolPanelUi(
                 view as KeyView
                 when (event.type) {
                     GestureType.Move -> onPopupChangeFocus(view.id, event.x, event.y)
-                    GestureType.Up -> onPopupTrigger(view.id)
+                    GestureType.Up -> if (event.cancelled) {
+                        popupActionListener.onPopupAction(PopupAction.DismissAction(view.id))
+                        false
+                    } else onPopupTrigger(view.id)
                     else -> false
                 }
             }
@@ -379,7 +383,7 @@ class SymbolPanelUi(
         val fill = when {
             active -> tabKeyBackground(theme.accentKeyBackgroundColor)
             // 涟漪用同形状的 mask 裁切，否则按下时涟漪会溢出到按键边距以外
-            ThemeManager.prefs.keyRippleEffect.getValue() ->
+            ThemeManager.prefs.keyRippleMode.getValue() != KeyRippleMode.None ->
                 rippleDrawable(theme.keyPressHighlightColor, tabHighlightMask(Color.WHITE))
 
             else -> StateListDrawable().apply {

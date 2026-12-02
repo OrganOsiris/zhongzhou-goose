@@ -51,6 +51,9 @@ class DirectRimeFrontendTest {
     private var daemonConnected = false
     private var profileCreated = false
     private var profileSelected = false
+    private var originalShowImeWithHardKeyboard: String? = null
+    private var originalScreenOffTimeout: String? = null
+    private var systemSettingsCaptured = false
     private val fixtureArchive = InstrumentationRegistry.getArguments().getString("fixtureArchive")
     private val longStringFixture = InstrumentationRegistry.getArguments().getString("longStringFixture") == "true"
     private val heavyAlgebraFixture = InstrumentationRegistry.getArguments().getString("heavyAlgebraFixture") == "true"
@@ -61,10 +64,20 @@ class DirectRimeFrontendTest {
     private fun await(message: String, condition: () -> Boolean) {
         val wait = InstrumentationRegistry.getArguments().getString("waitMs")?.toLongOrNull() ?: 30_000L
         val deadline = SystemClock.uptimeMillis() + wait
-        while (!condition() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
-        assertTrue(message, condition())
+        var satisfied = condition()
+        while (!satisfied && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(50)
+            satisfied = condition()
+        }
+        assertTrue(message, satisfied)
     }
     @Before fun prepare(): Unit = runBlocking {
+        originalShowImeWithHardKeyboard = shell("settings get secure show_ime_with_hard_keyboard")
+        originalScreenOffTimeout = shell("settings get system screen_off_timeout")
+        for (value in listOf(originalShowImeWithHardKeyboard, originalScreenOffTimeout)) {
+            require(value == "null" || value?.toLongOrNull() != null) { "Unexpected numeric system setting: $value" }
+        }
+        systemSettingsCaptured = true
         assertEquals(BuildConfig.APPLICATION_ID, context.packageName)
         // This suite installs and switches disposable profiles through the legacy global
         // profile manager. External engines have per-engine bindings and are covered by
@@ -94,6 +107,9 @@ class DirectRimeFrontendTest {
             if (testName.methodName == "replayPerformanceWorkload" && heavyAlgebraFixture) writeHeavyAlgebraFixture(directory)
             if (testName.methodName == "schemaSwitchPreferencesSurviveNewSessionsAndRestart") writeSavedOptionsFixture(directory)
             if (testName.methodName == "preeditCursorUsesRawCoordinates") writeCursorFixture(directory)
+            if (testName.methodName == "singleFirstIsScopedToTheCurrentComposition") {
+                File(directory, "direct_smoke.dict.yaml").appendText("\n你好\tni\t2000\n")
+            }
             if (testName.methodName == "symbolKeysAndPopupsUseRimePunctuation") writePunctuationFixture(directory)
             if (testName.methodName in setOf("newSessionsKeepRimeSavedAscii", "modeMenuRemembersBothDirections",
                     "modeMenuWithoutSaveOptionsStaysSessionLocal")) {
@@ -168,12 +184,65 @@ class DirectRimeFrontendTest {
             daemonConnected = false
         }
     }
+    // JUnit runs every @After even when another teardown or @Before fails.
+    // Keep restoration independent of daemon/profile cleanup and its early return.
+    @After fun restoreSystemSettings() {
+        if (!systemSettingsCaptured) return
+        var failure: Throwable? = null
+        fun restore(namespace: String, key: String, value: String?) {
+            runCatching {
+                val original = checkNotNull(value)
+                if (shell("settings get $namespace $key") == original) return@runCatching
+                if (original == "null") shell("settings delete $namespace $key")
+                else {
+                    check(original.toLongOrNull() != null) { "Unexpected saved value for $key: $original" }
+                    shell("settings put $namespace $key $original")
+                }
+                check(shell("settings get $namespace $key") == original) { "Failed to restore $key" }
+            }.onFailure { error ->
+                val previous = failure
+                if (previous == null) failure = error else previous.addSuppressed(error)
+            }
+        }
+        restore("secure", "show_ime_with_hard_keyboard", originalShowImeWithHardKeyboard)
+        restore("system", "screen_off_timeout", originalScreenOffTimeout)
+        systemSettingsCaptured = false
+        failure?.let { throw it }
+    }
+
     private fun writeCursorFixture(directory: File) {
         val schema = File(directory, "direct_smoke.schema.yaml")
         val text = schema.readText().replace("\r\n", "\n")
         check(text.contains("translator:\n"))
         schema.writeText(text.replace("translator:\n", "translator:\n  preedit_format:\n    - 'xform/^(.)(.*)$/${'$'}1 ${'$'}2/'\n"))
         File(directory, "direct_smoke.dict.yaml").appendText("\n奶\tnai\t200\n")
+    }
+
+    @Test fun singleFirstIsScopedToTheCurrentComposition(): Unit = runBlocking {
+        connection.runOnReady {
+            sendKey('n'); sendKey('i')
+            val session = inputSession
+            val original = getCandidates(0, 16).map { it.text }
+            assertEquals("你好", original.first())
+            assertTrue(supportsSingleFirst)
+            assertNotNull(setSingleFirstIfCurrent(true, session))
+            val reordered = getCandidates(0, 16).map { it.text }
+            assertEquals("你", reordered.first())
+            assertEquals(original.toSet(), reordered.toSet())
+            assertNotNull(setSingleFirstIfCurrent(false, session))
+            assertEquals(original, getCandidates(0, 16).map { it.text })
+
+            assertNotNull(setSingleFirstIfCurrent(true, session))
+            reset()
+            assertNull(setSingleFirstIfCurrent(true, session))
+            sendKey('n'); sendKey('i')
+            assertEquals(original, getCandidates(0, 16).map { it.text })
+
+            startInputSession(invalidateInputSession(), "frontend.test")
+            sendKey('n'); sendKey('i')
+            assertNull(setSingleFirstIfCurrent(true, session))
+            assertEquals(original, getCandidates(0, 16).map { it.text })
+        }
     }
 
     @Test fun preeditCursorUsesRawCoordinates(): Unit = runBlocking {
@@ -1232,12 +1301,14 @@ end
             await("The current candidate action menu must be usable") { menuVisible() }
             delay(800)
             assertTrue("The current candidate menu must stay open", menuVisible())
+            var menuWindow: View? = null
             instrumentation.runOnMainSync {
                 assertTrue("Candidate actions must keep the editor window focused", activity!!.hasWindowFocus())
                 assertTrue(editor.hasFocus())
                 val menu = WindowInspector.getGlobalWindowViews().asSequence().flatMap(::descendants)
                     .filterIsInstance<android.widget.TextView>().first { it.isShown && it.text.toString() == "忘记此词" }
                 val flags = (menu.rootView.layoutParams as WindowManager.LayoutParams).flags
+                menuWindow = menu.rootView
                 assertTrue(flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
                 assertEquals(0, flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
             }
@@ -1248,7 +1319,11 @@ end
                 editor.inputType = InputType.TYPE_CLASS_NUMBER
                 imm.restartInput(editor)
             }
-            await("Changing the editor must dismiss its old candidate actions") { !menuVisible() }
+            await("Changing the editor must dismiss its old candidate actions") {
+                var removed = false
+                instrumentation.runOnMainSync { removed = !requireNotNull(menuWindow).isAttachedToWindow }
+                connection.runImmediately { inputSession } != generation && removed && !menuVisible()
+            }
             shell("screencap -p /data/local/tmp/candidate-menu-invalidated.png")
         } finally {
             activity?.let { instrumentation.runOnMainSync { it.finish() } }

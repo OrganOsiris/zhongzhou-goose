@@ -20,6 +20,11 @@ object Versions {
     const val baseVersionCode = 11
     const val baseVersionName = "0.1.3"
 
+    // 本地方案已合入的上游官方基线，下次追更时以此 commit 为 diff 起点。
+    // 官方仓库：https://github.com/SandyYuR/Zhongzhou-Goose（分支 Zhongzhou-Goose）
+    const val upstreamBaselineCommit = "9433f87ef7c11445afed844c919e3505d3cff704"
+    const val upstreamBaselineLabel = "官方 #67 (2026-12-01)"
+
     val supportedABIs = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
     const val fallbackABI = "arm64-v8a"
 

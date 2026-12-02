@@ -258,7 +258,8 @@ object SettingsSearchIndex {
         R.string.toolbar_radius to "toolbar_radius",
         R.string.key_border to "key_border",
         R.string.key_border_stroke to "key_border_stroke",
-        R.string.key_ripple_effect to "key_ripple_effect",
+        R.string.key_ripple_mode to "key_ripple_mode",
+        R.string.wide_key_face_icons to "wide_key_face_icons",
         R.string.move_main_text_for_alt_label to "move_main_text_for_alt_label",
         R.string.show_key_alt_labels to "show_key_alt_labels",
         R.string.alt_label_on_side to "alt_label_on_side",
@@ -267,6 +268,7 @@ object SettingsSearchIndex {
         R.string.text_editing_button_radius to "text_editing_button_radius",
         R.string.clipboard_entry_radius to "clipboard_entry_radius",
         R.string.candidate_bar_highlight_radius to "candidate_bar_highlight_radius",
+        R.string.aux_bar_radius to "aux_bar_radius",
         R.string.candidate_bar_highlight_inset to "candidate_bar_highlight_inset",
         R.string.punctuation_position to "punctuation_position",
         R.string.navbar_background to "navbar_background",
@@ -525,13 +527,23 @@ object SettingsSearchIndex {
             route = SettingsRoute.Theme
         ),
         SettingsSearchEntry(
+            R.string.aux_bar_radius, P_THEME,
+            listOf("aux", "辅助栏", "辅助选择栏", "音节", "圆角", "radius", "corner"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
             R.string.candidate_bar_highlight_inset, P_THEME,
             listOf("candidate bar highlight padding", "候选栏高亮边距", "高亮边距", "工具栏候选边距"),
             route = SettingsRoute.Theme
         ),
         SettingsSearchEntry(
-            R.string.key_ripple_effect, P_THEME,
-            listOf("ripple", "水波纹", "shuiwewen", "波纹", "涟漪"),
+            R.string.key_ripple_mode, P_THEME,
+            listOf("enable key ripple effect", "spreading ripple", "in-key ripple", "按键内水波纹", "扩散水波纹", "启用按键水波纹特效", "shuibowen", "波纹", "涟漪"),
+            route = SettingsRoute.Theme
+        ),
+        SettingsSearchEntry(
+            R.string.wide_key_face_icons, P_THEME,
+            listOf("wide key icons", "svg", "iconSlot", "宽图标", "键面图标", "双字母"),
             route = SettingsRoute.Theme
         ),
         SettingsSearchEntry(
@@ -1043,6 +1055,12 @@ object SettingsSearchIndex {
             route = SettingsRoute.Symbol
         ),
 
+        /* ===== Android：数据与同步 ===== */
+        SettingsSearchEntry(
+            R.string.webdav_sync_title, P_DATA + R.string.webdav_sync_category,
+            listOf("webdav", "用户词库", "同步", "sync", "坚果云", "nutstore", "nextcloud", "备份", "backup"),
+            activityClass = org.fcitx.fcitx5.android.ui.main.settings.behavior.webdav.WebDavSyncActivity::class.java
+        ),
         /* ===== Android：高级 ===== */
         SettingsSearchEntry(
             R.string.advanced, P_ANDROID,

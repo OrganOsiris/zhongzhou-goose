@@ -63,18 +63,66 @@ class UserDataClipboardImportTest {
         }
     }
 
+    private fun wrappedArchive(bytes: ByteArray): ByteArray {
+        val output = ByteArrayOutputStream()
+        java.util.zip.ZipInputStream(bytes.inputStream()).use { input ->
+            ZipOutputStream(output).use { zip ->
+                while (true) {
+                    val entry = input.nextEntry ?: break
+                    zip.putNextEntry(ZipEntry("backup/" + entry.name))
+                    input.copyTo(zip)
+                    zip.closeEntry()
+                }
+            }
+        }
+        return output.toByteArray()
+    }
+
+    private fun assertNoImportScratch() {
+        assertFalse(appContext.cacheDir.listFiles()!!.any {
+            it.name.startsWith("user-data-import-") || it.name.startsWith("user-data-extract-")
+        })
+    }
+
+    @Test fun wrappedBackupHandsOffToRestoreAndCleansTheWholeQuarantine() {
+        val installed = appContext.getDatabasePath("clbdb").apply { parentFile!!.mkdirs(); writeText("old") }
+        UserDataManager.prepareImport(wrappedArchive(walArchive()).inputStream()).use { prepared ->
+            val token = UserDataRestoreRuntime.prepare(appContext, prepared, RimeProfileRestorePlan(emptyMap()))
+            val request = File(appContext.noBackupFilesDir, "restore-requests/$token.json")
+            try {
+                assertEquals(appContext.cacheDir.canonicalFile, prepared.directory.canonicalFile.parentFile)
+                assertTrue(prepared.directory.name.startsWith("user-data-import-"))
+                val file = File(prepared.directory, "databases/clbdb")
+                SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                    db.rawQuery("SELECT count(*) FROM clipboard", null).use { cursor ->
+                        assertTrue(cursor.moveToFirst()); assertEquals(2, cursor.getInt(0))
+                    }
+                }
+                UserDataManager.restore(prepared, RimeProfileRestorePlan(emptyMap()), closeClipboard = false).getOrThrow()
+                SQLiteDatabase.openDatabase(installed.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                    db.rawQuery("SELECT count(*) FROM clipboard", null).use { cursor ->
+                        assertTrue(cursor.moveToFirst()); assertEquals(2, cursor.getInt(0))
+                    }
+                }
+            } finally { request.delete() }
+        }
+        assertNoImportScratch()
+    }
+
     @Test fun futureVersionInWalIsRejectedBeforeChangingInstalledData() {
         val installed = appContext.getDatabasePath("clbdb").apply { parentFile!!.mkdirs(); writeText("installed data") }
-        assertTrue(runCatching { UserDataManager.prepareImport(walArchive(true).inputStream()) }.isFailure)
-        assertEquals("installed data", installed.readText())
-        assertFalse(appContext.cacheDir.listFiles()!!.any { it.name.startsWith("user-data-import-") })
+        for (bytes in listOf(walArchive(true), wrappedArchive(walArchive(true)))) {
+            assertTrue(runCatching { UserDataManager.prepareImport(bytes.inputStream()) }.isFailure)
+            assertEquals("installed data", installed.readText())
+            assertNoImportScratch()
+        }
     }
 
     @Test fun corruptClipboardDatabaseDoesNotProduceAPreparedImport() {
         assertTrue(runCatching {
             UserDataManager.prepareImport(archive(mapOf("databases/clbdb" to "corrupt".toByteArray())).inputStream())
         }.isFailure)
-        assertFalse(appContext.cacheDir.listFiles()!!.any { it.name.startsWith("user-data-import-") })
+        assertNoImportScratch()
     }
 
     @Test fun orphanWalCannotSilentlyReplaceClipboardHistory() {
@@ -93,6 +141,39 @@ class UserDataClipboardImportTest {
         }
         assertEquals("committed unreplaced WAL", retainedWal.readText())
         assertEquals("incoming", replaced.readText()); assertFalse(replacedWal.exists())
+    }
+
+    @Test fun variantPreferenceBackupsRoundTripWithTheirCanonicalIdentity() {
+        val saved = """<map><string name="v">authoritative backup</string></map>"""
+        val installed = File(appContext.applicationInfo.dataDir, "shared_prefs/${appContext.packageName}_preferences.xml")
+            .apply { parentFile!!.mkdirs() }
+        for (packageName in listOf(
+            "org.fcitx.fcitx5.android", "org.fcitx.fcitx5.android.fx", "org.fcitx.fcitx5.android.fx.debug",
+            "io.github.sandyyur.zhongzhougoose", "io.github.sandyyur.zhongzhougoose.debug"
+        )) {
+            for (main in listOf(null, "<map>partial", """<map><string name="v">older main</string></map>""")) {
+                val source = File(appContext.cacheDir, "export-prefs-${UUID.randomUUID()}").apply { mkdirs() }
+                try {
+                    val sourceMain = File(source, "${packageName}_preferences.xml")
+                    main?.let { sourceMain.writeText(it) }
+                    File(source, sourceMain.name + ".bak").writeText(saved)
+                    File(source, "org.fcitx.fcitx5.android.other_preferences.xml.bak").writeText("invalid other variant")
+                    val output = ByteArrayOutputStream()
+                    ZipOutputStream(output).use { zip ->
+                        UserDataManager.writeSharedPrefsTree(source, zip, packageName)
+                        zip.putNextEntry(ZipEntry("metadata.json"))
+                        zip.write("""{"packageName":"org.fcitx.fcitx5.android","versionCode":1,"versionName":"fixture","exportTime":0}""".toByteArray())
+                    }
+                    UserDataManager.prepareImport(output.toByteArray().inputStream()).use { prepared ->
+                        assertEquals(saved, File(prepared.directory, "shared_prefs/org.fcitx.fcitx5.android_preferences.xml").readText())
+                        UserDataManager.restore(prepared, RimeProfileRestorePlan(emptyMap()), closeClipboard = false).getOrThrow()
+                    }
+                    assertEquals(saved, installed.readText())
+                    assertEquals(main, sourceMain.takeIf { it.exists() }?.readText())
+                    assertEquals(saved, File(source, sourceMain.name + ".bak").readText())
+                } finally { source.deleteRecursively() }
+            }
+        }
     }
 
     @Test fun importedPreferencesReplaceTheOldAtomicBackupToo() {

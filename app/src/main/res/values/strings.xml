@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name_release">Fcitx5.fx.rime</string>
-    <string name="app_name_debug">Fcitx5.fx.rime (Debug)</string>
+    <string name="app_name_release" translatable="false">@string/direct_rime_app_name</string>
+    <string name="app_name_debug" translatable="false">中州鹅 (Debug)</string>
     <string name="save">Save</string>
     <string name="input_methods">Input Methods</string>
     <string name="rime_settings">Rime engine settings</string>
@@ -54,12 +54,12 @@
     <string name="qr_image_decode_progress">Decoding QR code %1$d of %2$d…</string>
     <string name="clipboard_listening">Clipboard listening</string>
     <string name="clipboard_limit">Clipboard history limit</string>
-    <string name="clipboard_limit_local">Local clipboard history limit</string>
-    <string name="clipboard_limit_remote">Remote clipboard history limit</string>
-    <string name="clipboard_limit_media">Media history limit</string>
+    <string name="clipboard_limit_local" translatable="false">Local clipboard history limit</string>
+    <string name="clipboard_limit_remote" translatable="false">Remote clipboard history limit</string>
+    <string name="clipboard_limit_media" translatable="false">Media history limit</string>
     <string name="clipboard_enable">Enable Clipboard</string>
-    <string name="clipboard_sync_settings">Remote clipboard sync settings</string>
-    <string name="clipboard_sync_settings_summary">Configure built-in sync account, server profile, and behavior</string>
+    <string name="clipboard_sync_settings" translatable="false">Remote clipboard sync settings</string>
+    <string name="clipboard_sync_settings_summary" translatable="false">Configure built-in sync account, server profile, and behavior</string>
     <string name="expanded_candidate_style">Expanded candidate style</string>
     <string name="expanded_candidate_style_grid">Grid</string>
     <string name="expanded_candidate_style_flexbox">Flexbox</string>
@@ -211,10 +211,14 @@
     <string name="landed_direction_down">Down</string>
     <string name="landed_direction_left">Left</string>
     <string name="landed_direction_right">Right</string>
+    <string name="key_ripple_mode">Key ripple effect</string>
+    <string name="key_ripple_spread">Spreading ripple</string>
+    <string name="key_ripple_key_only">In-key ripple</string>
     <string name="move_main_text_for_alt_label">Move main key text for alternative labels</string>
     <string name="key_border">Enable key border</string>
     <string name="brightness">Brightness</string>
     <string name="key_radius">Key radius</string>
+    <string name="aux_bar_radius">Auxiliary bar syllable button radius</string>
     <string name="preedit_radius">Preedit area radius</string>
     <string name="toolbar_radius">Toolbar top corner radius</string>
     <string name="text_editing_button_radius">Text editing button radius</string>
@@ -244,6 +248,8 @@
     <string name="alt_label_side_left">Left</string>
     <string name="alt_label_side_right">Right</string>
     <string name="show_key_alt_labels">Show key alt labels</string>
+    <string name="wide_key_face_icons">Use available key width for wide icons</string>
+    <string name="wide_key_face_icons_summary">Show a wide SVG assigned by the layout at normal key icon height. If it does not fit, show the key label.</string>
     <string name="show_key_alt_labels_summary">The small hint text on keys: punctuation on letter keys, swipe hints on function keys.</string>
     <string name="popup_on_key_press">Popup on key press</string>
     <string name="disable_animation">Disable animation</string>
@@ -456,7 +462,7 @@
     <string name="path_conflict">Path \"%1$s\" is already owned by %2$s</string>
     <string name="main_program">main program</string>
     <string name="edit_theme">Edit Theme</string>
-    <string name="reset_theme_colors">Reset theme colors</string>
+    <string name="reset_theme_colors" translatable="false">Reset theme colors</string>
     <string name="show_voice_input_button">Show voice input button</string>
     <string name="edit_fontset">Font Settings</string>
     <string name="edit_popup_preset">Popup Character Settings</string>
@@ -563,7 +569,7 @@
     <string name="backup_enter_password">Enter the backup password</string>
     <string name="backup_plaintext_zip">Plain ZIP (compatibility)</string>
     <string name="import_user_data">Import user data</string>
-    <string name="exception_user_data_filename">The filename extension of %1$s does not indicate fcitx5-android user data</string>
+    <string name="exception_user_data_filename">The filename extension of %1$s does not indicate a Zhongzhou Goose backup</string>
     <string name="exception_user_data_metadata">Unable to find metadata of user data</string>
     <string name="exception_user_data_package_name_mismatch">User data does not match current application (found: %1$s)</string>
     <string name="user_data_imported">User data on %1$s has been imported, restarting…</string>
@@ -700,6 +706,9 @@
     <string name="text_keyboard_layout_aux_bar_none">None</string>
     <string name="text_keyboard_layout_aux_bar_position">Position</string>
     <string name="text_keyboard_layout_aux_bar_size_percent">Width / Height</string>
+    <string name="text_keyboard_layout_aux_bar_tab_count">Visible syllable count</string>
+    <string name="text_keyboard_layout_aux_bar_tab_count_value">Visible syllables: %1$.1f</string>
+    <string name="text_keyboard_layout_aux_bar_pin_last_key">Pin the last key below syllables</string>
     <string name="text_keyboard_layout_aux_bar_left">Left</string>
     <string name="text_keyboard_layout_aux_bar_right">Right</string>
     <string name="text_keyboard_layout_aux_bar_top">Top</string>
@@ -823,6 +832,7 @@
     <string name="text_keyboard_layout_macro_longpress_event">Long Press Event</string>
     <string name="text_keyboard_layout_longpress_label">Long Press Label</string>
     <string name="text_keyboard_layout_longpress_label_fallback_hint">Empty means using Label in popup</string>
+    <string name="text_keyboard_layout_directional_label_hint">Empty means using the swipe action</string>
     <string name="text_keyboard_layout_longpress_label_fallback_notice">Long Press Label is empty, popup will use Label.</string>
     <string name="text_keyboard_layout_macro_no_event">No event configured</string>
     <string name="text_keyboard_layout_macro_event_preview">%1$s → … (%2$d steps total)</string>
@@ -1043,7 +1053,7 @@
     <string name="icon_theme_import_dialog_title">Import Icon Theme</string>
     <string name="icon_theme_overwrite_confirm">Overwrite existing icon theme \"%s\"?</string>
     <string name="icon_theme_new">New</string>
-    <string name="icon_theme_no_custom_theme">No custom icon themes available</string>
+    <string name="icon_theme_no_custom_theme" translatable="false">No custom icon themes available</string>
     <string name="qr_payload_type_unknown">Unknown</string>
     <string name="theme_share_active">Share current active theme</string>
     <string name="theme_import_qr_scan">Import theme by scanning QR</string>
@@ -1131,8 +1141,9 @@
     <string name="settings_group_appearance_summary">Themes, icons and fonts</string>
     <string name="settings_group_convenience">Convenience</string>
     <string name="settings_group_convenience_summary">Clipboard, text editing, symbols and plugin settings</string>
-    <string name="settings_group_data">Data &amp; backup</string>
-    <string name="settings_group_data_summary">User data management</string>
+    <string name="settings_group_data">Data, backups &amp; dictionary sync</string>
+    <string name="settings_group_data_summary">App data management, user dictionary sync</string>
+    <string name="data_backup_user_data_category">App data management</string>
     <string name="settings_group_advanced">Advanced</string>
     <string name="settings_group_advanced_summary">Addons, compatibility switches, developer options</string>
 
@@ -1353,4 +1364,70 @@
     <string name="rime_engine_version_value">librime version: %1$s</string>
     <string name="rime_engine_api_size_value">RimeApi data size: %1$d bytes</string>
     <string name="rime_engine_capabilities_value">Detected capabilities: %1$s</string>
+    <string name="webdav_sync_title">Sync to WebDAV server</string>
+    <string name="webdav_sync_summary">Mirror the Rime user dictionary sync folder with a WebDAV server</string>
+    <string name="webdav_sync_category">User dictionary sync</string>
+    <string name="webdav_sync_description">Mirror the sync root used by Rime. The whole directory, including every device ID folder, is synchronized. Files changed on both sides are resolved by modification time.</string>
+    <string name="webdav_sync_directory_title">Current Rime sync directory</string>
+    <string name="webdav_sync_directory_loading">Reading the active directory from Rime…</string>
+    <string name="webdav_sync_directory_unavailable">Rime has not reported an active sync directory. Check engine availability and installation.yaml.</string>
+    <string name="webdav_sync_directory_description">This is the sync root Rime actually uses. The whole directory, including every device ID subfolder, is mirrored.</string>
+    <string name="webdav_sync_server_label">Server URL</string>
+    <string name="webdav_sync_server_hint">e.g. https://dav.jianguoyun.com/dav/</string>
+    <string name="webdav_sync_remote_dir_label">Remote folder</string>
+    <string name="webdav_sync_remote_dir_hint">e.g. ZhongzhouGoose/rime-sync</string>
+    <string name="webdav_sync_username_label">Username</string>
+    <string name="webdav_sync_username_hint">For Nutstore, use your account email</string>
+    <string name="webdav_sync_password_label">Password / app password</string>
+    <string name="webdav_sync_password_hint">Nutstore requires an app password</string>
+    <string name="webdav_sync_test">Test connection</string>
+    <string name="webdav_sync_start">Sync now</string>
+    <string name="webdav_sync_testing">Connecting…</string>
+    <string name="webdav_sync_test_ok">Connection OK</string>
+    <string name="webdav_sync_test_failed">Connection failed: %1$s</string>
+    <string name="webdav_sync_syncing">Syncing…</string>
+    <string name="webdav_sync_progress">%1$d/%2$d · %3$s</string>
+    <string name="webdav_sync_done">Sync finished: %1$d uploaded, %2$d downloaded</string>
+    <string name="webdav_sync_conflicts">%1$d file(s) changed on both sides; the newer copy was kept</string>
+    <string name="webdav_sync_failed">Sync failed: %1$s</string>
+    <string name="webdav_sync_failed_files">%1$d file(s) failed:\n%2$s</string>
+    <string name="webdav_sync_no_local_dir">Cannot access the active Rime sync directory</string>
+    <string name="webdav_sync_empty_local">Local sync folder is empty. Run a Rime sync first.</string>
+    <string name="webdav_sync_invalid_url">Invalid server URL: it must start with http:// or https://</string>
+    <string name="webdav_sync_missing_remote_dir">Remote folder is required</string>
+    <string name="webdav_sync_local_info">Files: %1$d · Last sync: %2$s</string>
+    <string name="webdav_sync_never">never</string>
+    <string name="webdav_sync_schedule_title">Scheduled sync</string>
+    <string name="webdav_sync_schedule_interval">How often</string>
+    <string name="webdav_sync_schedule_daily">What time daily</string>
+    <string name="webdav_sync_schedule_hint">Both modes share the hour / minute dropdowns: in “How often” they are an interval, in “What time daily” a time of day. The system runs the job while the device is online, so it may be a little late.</string>
+    <string name="webdav_sync_schedule_off">Scheduled sync is off</string>
+    <string name="webdav_sync_schedule_every">Every %1$s</string>
+    <string name="webdav_sync_schedule_daily_at">Daily at %1$s</string>
+    <string name="webdav_sync_interval_minutes">%1$d min</string>
+    <string name="webdav_sync_interval_hours">%1$d h</string>
+    <string name="webdav_sync_schedule_open">Scheduled sync settings</string>
+    <string name="webdav_sync_schedule_hour_label">Hours</string>
+    <string name="webdav_sync_schedule_minute_label">Minutes</string>
+    <string name="webdav_sync_interval_hours_minutes">%1$s %2$s</string>
+    <string name="webdav_sync_section_server">Server</string>
+    <string name="webdav_sync_schedule_enable">Turn on scheduled sync</string>
+    <string name="webdav_sync_schedule_description">Sync automatically in the background: every few hours, or once a day at a fixed time.</string>
+    <string name="webdav_sync_next_sync">Next sync: %1$s</string>
+    <string name="webdav_sync_next_sync_pending">Next sync: waiting for the system to run it</string>
+    <string name="webdav_notify_channel">WebDAV sync</string>
+    <string name="webdav_notify_channel_description">Background sync progress and results</string>
+    <string name="webdav_notify_progress_title">Syncing WebDAV</string>
+    <string name="webdav_notify_progress_text">%1$d/%2$d · %3$s</string>
+    <string name="webdav_notify_result_title">WebDAV sync finished</string>
+    <string name="webdav_notify_result_text">%1$d uploaded, %2$d downloaded</string>
+    <string name="webdav_notify_partial_title">WebDAV sync partially failed</string>
+    <string name="webdav_notify_partial_text">%1$d uploaded, %2$d downloaded; %3$d file(s) failed:\n%4$s</string>
+    <string name="webdav_notify_failed_title">WebDAV sync failed</string>
+    <string name="webdav_notify_switch">Notify when finished</string>
+    <string name="webdav_sync_manual_queued">Started in the background, you can leave this page</string>
+    <string name="webdav_sync_failed_unknown">Sync failed (no details)</string>
+    <string name="webdav_sync_nothing">Nothing to sync</string>
+    <string name="webdav_sync_rime_sync">Syncing Rime user dictionaries…</string>
+    <string name="webdav_sync_nothing_unchanged">Nothing to sync (%1$d file(s) unchanged)</string>
 </resources>
