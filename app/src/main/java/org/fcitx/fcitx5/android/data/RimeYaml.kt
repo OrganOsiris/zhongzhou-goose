@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: LGPL-2.1-or-later */
+﻿/* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.data
 
 import org.yaml.snakeyaml.DumperOptions
@@ -14,7 +14,7 @@ import java.io.StringWriter
 import java.util.IdentityHashMap
 
 /** Comment-preserving YAML syntax editing. Rime itself compiles includes and patches. */
-internal class WanxiangYaml {
+internal class RimeYaml {
     private val loader = LoaderOptions().apply {
         isAllowDuplicateKeys = false
         allowRecursiveKeys = false

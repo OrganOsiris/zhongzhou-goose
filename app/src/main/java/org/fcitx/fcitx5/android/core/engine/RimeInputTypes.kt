@@ -1,16 +1,35 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.core.engine
 
-import org.fcitx.fcitx5.android.data.WanxiangAdvancedFiles
-import org.fcitx.fcitx5.android.data.WanxiangYaml
+import org.fcitx.fcitx5.android.data.RimeYaml
 import org.fcitx.fcitx5.android.utils.FileUtil
 import org.yaml.snakeyaml.nodes.MappingNode
 import org.yaml.snakeyaml.nodes.Node
 import org.yaml.snakeyaml.nodes.ScalarNode
 import org.yaml.snakeyaml.nodes.SequenceNode
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
+
+/** Read a configuration file with strict size limit and UTF-8 validation. */
+private fun readConfigText(file: File): String {
+    require(file.isFile) { "Configuration is missing: ${file.name}" }
+    require(file.length() <= RimeYaml.MAX_TEXT) { "Configuration exceeds 2 MiB: ${file.name}" }
+    val bytes = ByteArrayOutputStream()
+    file.inputStream().use { input ->
+        val buffer = ByteArray(32 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            require(bytes.size() + n <= RimeYaml.MAX_TEXT)
+            bytes.write(buffer, 0, n)
+        }
+    }
+    return Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes.toByteArray())).toString()
+}
 
 /** One selectable input type declared by the schema's `input_types/options`. */
 internal data class RimeInputType(val option: String, val label: String)
@@ -61,7 +80,7 @@ internal object RimeInputTypesRepository {
 
     fun read(user: File, activeSchema: String? = null): RimeInputTypes? {
         if (!user.isDirectory) return null
-        val yaml = WanxiangYaml()
+        val yaml = RimeYaml()
         val schema = findSchema(user, activeSchema, yaml) ?: return null
         val group = effectiveGroup(yaml, schema.group, schema.customFile) ?: return null
         val types = parseTypes(yaml, yaml.member(group, "options") as? SequenceNode)
@@ -95,9 +114,9 @@ internal object RimeInputTypesRepository {
         val file = state.customFile
         val existed = file.exists()
         require(!existed || file.isFile) { "输入类型补丁不是文件" }
-        require(!existed || file.length() <= WanxiangYaml.MAX_TEXT) { "输入类型补丁过大" }
+        require(!existed || file.length() <= RimeYaml.MAX_TEXT) { "输入类型补丁过大" }
         val originalBytes = if (existed) file.readBytes() else null
-        require(originalBytes == null || originalBytes.size <= WanxiangYaml.MAX_TEXT) { "输入类型补丁过大" }
+        require(originalBytes == null || originalBytes.size <= RimeYaml.MAX_TEXT) { "输入类型补丁过大" }
         val original = originalBytes?.let { bytes ->
             Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
@@ -132,7 +151,7 @@ internal object RimeInputTypesRepository {
         val customFile: File
     )
 
-    private fun findSchema(user: File, activeSchema: String?, yaml: WanxiangYaml): SchemaTypes? {
+    private fun findSchema(user: File, activeSchema: String?, yaml: RimeYaml): SchemaTypes? {
         val active = activeSchema?.trim().orEmpty()
         val files = if (active.isNotEmpty()) {
             if (!SAFE_SCHEMA_ID.matches(active)) return null
@@ -146,7 +165,7 @@ internal object RimeInputTypesRepository {
             if (!file.isFile) continue
             val schemaId = file.name.removeSuffix(SCHEMA_SUFFIX)
             if (!SAFE_SCHEMA_ID.matches(schemaId)) continue
-            val root = runCatching { yaml.document(WanxiangAdvancedFiles.read(file)) }.getOrNull()
+            val root = runCatching { yaml.document(readConfigText(file)) }.getOrNull()
                 ?: continue
             val group = yaml.get(root, "input_types") as? MappingNode ?: continue
             if (parseTypes(yaml, yaml.member(group, "options") as? SequenceNode).isEmpty()) continue
@@ -158,10 +177,10 @@ internal object RimeInputTypesRepository {
     /**
      * Applies the custom patch with Rime's compiler semantics: patch keys run in ConfigMap
      * (lexicographic) order, a whole-node patch replaces the group instead of merging it, and
-     * only /+ merges a map or appends a list. [WanxiangYaml.literalView] already implements
+     * only /+ merges a map or appends a list. [RimeYaml.literalView] already implements
      * those rules, so reuse it over a wrapper holding just the input_types group.
      */
-    private fun effectiveGroup(yaml: WanxiangYaml, source: MappingNode, customFile: File): MappingNode? {
+    private fun effectiveGroup(yaml: RimeYaml, source: MappingNode, customFile: File): MappingNode? {
         if (!customFile.isFile) return source
         val custom = runCatching { patch(yaml, customFile) }.getOrNull() ?: return null
         val base = yaml.mapping()
@@ -171,7 +190,7 @@ internal object RimeInputTypesRepository {
         return yaml.member(yaml.literalView(base, patched), "input_types") as? MappingNode
     }
 
-    private fun parseTypes(yaml: WanxiangYaml, sequence: SequenceNode?): List<RimeInputType> =
+    private fun parseTypes(yaml: RimeYaml, sequence: SequenceNode?): List<RimeInputType> =
         sequence?.value.orEmpty().mapNotNull { node ->
             val entry = node as? MappingNode ?: return@mapNotNull null
             val option = (yaml.member(entry, "option") as? ScalarNode)?.value?.trim().orEmpty()
@@ -181,10 +200,10 @@ internal object RimeInputTypesRepository {
             RimeInputType(option, label)
         }.distinctBy { it.option }
 
-    private fun patch(yaml: WanxiangYaml, file: File): MappingNode =
-        patch(yaml, WanxiangAdvancedFiles.read(file))
+    private fun patch(yaml: RimeYaml, file: File): MappingNode =
+        patch(yaml, readConfigText(file))
 
-    private fun patch(yaml: WanxiangYaml, text: String): MappingNode {
+    private fun patch(yaml: RimeYaml, text: String): MappingNode {
         val root = yaml.document(text)
         return yaml.member(root, "patch") as? MappingNode ?: error("补丁文件缺少 patch 节点")
     }
@@ -340,7 +359,7 @@ internal object RimeInputTypesRepository {
     }
 
     private fun validate(user: File, schemaId: String, before: String, after: String, option: String) {
-        val yaml = WanxiangYaml()
+        val yaml = RimeYaml()
         val source = findSchema(user, schemaId, yaml) ?: error("当前输入方案已改变")
         fun group(text: String): MappingNode {
             val base = yaml.mapping().also { yaml.put(it, "input_types", yaml.clone(source.group)) }

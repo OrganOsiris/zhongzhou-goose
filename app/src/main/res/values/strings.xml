@@ -203,6 +203,10 @@
     <string name="landed_effect_direction">Falling text direction</string>
     <string name="landed_effect_size">Falling text size</string>
     <string name="landed_effect_speed">Falling text speed</string>
+    <string name="landed_allow_han">Chinese characters</string>
+    <string name="landed_allow_alpha">Letters and numbers</string>
+    <string name="landed_allow_symbol">Punctuation and symbols</string>
+
     <string name="landed_direction_up">Up</string>
     <string name="landed_direction_down">Down</string>
     <string name="landed_direction_left">Left</string>
@@ -1117,7 +1121,6 @@
     <!-- 设置首页分组 -->
     <string name="settings_home_category_rime_engine">Rime engine</string>
     <string name="settings_home_rime_engine_summary">Schemes, deployment and user dictionary</string>
-    <string name="settings_home_rime_scheme_updates_summary">Wanxiang update and custom scheme update</string>
     <string name="settings_home_category_daily">Everyday</string>
     <string name="settings_home_category_more">Occasional</string>
     <string name="settings_group_input">Input &amp; candidates</string>

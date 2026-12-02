@@ -57,37 +57,19 @@ object BundledPresets {
         prefs.edit { putStringSet(KEY_INSTALLED, handled) }
     }
 
-    /** Android assets 无法可靠列举中文文件名，直接维护清单最可靠。 */
-    private val layoutAssets = listOf(
-        "TextKeyboardLayout.大同-9+18+26keys.json",
-        "TextKeyboardLayout.九键布局.json",
-        "TextKeyboardLayout.行之-26键.json",
-        "TextKeyboardLayout.行之-万象九键v2.json",
-        "TextKeyboardLayout.QM-朝花.json",
-        "TextKeyboardLayout.Sandy-数字行26+万象九键.json",
-        "TextKeyboardLayout.水彩.json",
-        "TextKeyboardLayout.普蓝.json"
-    )
+    /** 精简后不再打包命名布局，用户用 default（内置默认布局）。 */
+    private val layoutAssets = emptyList<String>()
 
     /**
      * 「上一版内置内容」的字节大小，用于区分用户是否改过本地文件：
      * [installAsset] 只在 `dest.length()` 等于这里的登记值时才原位替换，
      * 长度不同即视为用户自己编辑过、保留用户版本。
-     *
-     * 因此每次更新某个资源后，要把这里的值改成**更新前那一版的字节数**
-     * （不是新版本的字节数），否则新内容对存量用户永不生效；未登记的
-     * 资源则只在目标文件不存在时才写出。
      */
     private val assetSizes = mapOf(
-        "bundled/keyboard_layouts/TextKeyboardLayout.大同-9+18+26keys.json" to setOf(13777),
-        "bundled/keyboard_layouts/TextKeyboardLayout.Sandy-数字行26+万象九键.json" to setOf(36265),
         "bundled/icon_themes/谷歌.json" to setOf(68073),
-        // 成套主题：保留既有登记、HEAD 资源及本轮已安装旧包的字节数。
         "bundled/icon_themes/水彩.json" to setOf(183743, 188289, 262232, 264678, 269247, 266801),
-        "bundled/keyboard_layouts/TextKeyboardLayout.水彩.json" to setOf(30782, 29432, 34547, 35444),
         "bundled/themes/水彩.json" to setOf(838),
         "bundled/icon_themes/普蓝.json" to setOf(62181, 83553, 105328),
-        "bundled/keyboard_layouts/TextKeyboardLayout.普蓝.json" to setOf(9436, 9902, 13424),
         "bundled/themes/普蓝.json" to setOf(701),
         "bundled/fonts/字体图标.otf" to setOf(9020)
     )

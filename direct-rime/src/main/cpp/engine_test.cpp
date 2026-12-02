@@ -1,5 +1,7 @@
 #include "engine.h"
+#include <algorithm>
 #include <cstdio>
+#include <cstddef>
 #include <cstring>
 #include <iostream>
 #include <new>
@@ -59,12 +61,14 @@ struct Fake {
     std::string schema = "test", schemaName = "Test";
     // Ordered regardless of schema_list order: user.yaml restores the previously selected one.
     std::vector<std::pair<std::string, std::string>> schemas{{"test", "Test"}};
-    std::string dictionary = "test";
+    std::string dictionary = "test", stagingDirectory, prebuiltDirectory;
     // EVO prism fixture: input_types group, translator prism/prisms and the algebra map.
     bool inputTypesPresent = false, enabledPresent = false, resetPresent = false;
     std::vector<std::pair<std::string, std::string>> inputOptions;
     std::vector<std::string> enabledTypes;
     std::string resetType;
+    std::map<std::string, bool> inputTypeValues;
+    bool genericInputOptions = false, throwInputSelection = false;
     bool prismSet = false, prismsRefSet = false, prismsListSet = false;
     std::string prismName, prismsRef;
     std::vector<std::pair<std::string, std::string>> prismsList;
@@ -76,12 +80,13 @@ struct Fake {
     std::vector<std::string> syncMessages = {"start", "success"};
     RimeNotificationHandler callback = nullptr;
     void* context = nullptr;
-    // Manual candidate ordering (super_sequence) fixture.
+    // Schema-driven manual candidate ordering fixture.
     int sym = 0, highlighted = -1;
+    int pageNo = 0, pageSize = 5, numCandidates = 5;
     size_t highlightedGlobal = 999;
-    bool highlightFails = false;
-    std::vector<std::string> processors;
-    std::map<std::string, std::string> schemaValues;
+    bool highlightFails = false, editorBindingsPresent = true;
+    std::vector<std::string> processors, editorBindingOrder;
+    std::map<std::string, std::string> schemaValues, editorBindings;
 } f;
 std::string algebraPath() { return "build/dictionaries/" + f.dictionary + "/algebra"; }
 bool fakeHasMap(const std::string& path) {
@@ -155,18 +160,33 @@ RimeApi api() {
     };
     a.is_maintenance_mode = []() -> Bool { return f.maintenance; };
     a.join_maintenance_thread = [] {};
-    a.create_session = []() -> RimeSessionId { ++f.created; f.preedit.clear(); return 7; };
+    a.create_session = []() -> RimeSessionId {
+        ++f.created; f.preedit.clear(); f.inputTypeValues.clear();
+        if (f.inputTypesPresent && !f.inputOptions.empty()) {
+            const auto initial = f.resetPresent ? f.resetType :
+                (f.enabledPresent && !f.enabledTypes.empty() ? f.enabledTypes.front() : f.inputOptions.front().first);
+            f.inputTypeValues[initial] = true;
+        }
+        return 7;
+    };
     a.find_session = [](RimeSessionId) -> Bool { return f.exists; };
     a.destroy_session = [](RimeSessionId) -> Bool { ++f.destroyed; return true; };
     a.set_option = [](RimeSessionId, const char* key, Bool value) {
         if (!std::strcmp(key, "_no_learning")) f.noLearning = value;
         else {
             if (!std::strcmp(key, "ascii_mode")) f.ascii = value;
+            if (std::any_of(f.inputOptions.begin(), f.inputOptions.end(), [&](const auto& item) { return item.first == key; })) {
+                if (value && !f.genericInputOptions) for (auto& item : f.inputTypeValues) item.second = false;
+                f.inputTypeValues[key] = value;
+                if (f.throwInputSelection) { f.throwInputSelection = false; throw std::runtime_error("input selection failed"); }
+            }
             if (f.callback) f.callback(f.context, 7, "option", key);
         }
     };
     a.get_option = [](RimeSessionId, const char* key) -> Bool {
         if (!std::strcmp(key, "_no_learning")) return f.noLearning;
+        const auto found = f.inputTypeValues.find(key);
+        if (found != f.inputTypeValues.end()) return found->second;
         return !std::strcmp(key, "ascii_mode") && f.ascii;
     };
     a.set_property = [](RimeSessionId, const char* key, const char* value) { if (!std::strcmp(key, "client_app")) f.clientApp = value; };
@@ -431,8 +451,8 @@ void testFrontendExtensions() {
     CHECK(engine.candidates(1, 0, 10).empty() && f.freedIterator == 1);
     engine.stop();
 }
-void testCandidateSequence() {
-    f = {}; auto a = api();
+RimeApi candidateSequenceApi() {
+    auto a = api();
     a.get_current_schema = [](RimeSessionId, char* id, size_t size) -> Bool {
         std::snprintf(id, size, "%s", f.schema.c_str()); return true;
     };
@@ -446,17 +466,33 @@ void testCandidateSequence() {
             const auto index = std::strtoul(name.c_str() + prefix.size(), nullptr, 10);
             return index < f.processors.size() ? f.processors[index].c_str() : nullptr;
         }
+        const std::string bindings = "editor/bindings/";
+        if (!name.compare(0, bindings.size(), bindings)) {
+            const auto binding = name.substr(bindings.size());
+            // A literal slash can be unreadable through a slash-delimited C API path.
+            if (binding.find('/') != std::string::npos) return nullptr;
+            const auto found = f.editorBindings.find(binding);
+            return found == f.editorBindings.end() ? nullptr : found->second.c_str();
+        }
         const auto found = f.schemaValues.find(name);
         return found == f.schemaValues.end() ? nullptr : found->second.c_str();
     };
+    a.config_begin_map = [](RimeConfigIterator* iterator, RimeConfig*, const char* key) -> Bool {
+        if (std::strcmp(key, "editor/bindings") || !f.editorBindingsPresent) return false;
+        auto* keys = new std::vector<std::string>(f.editorBindingOrder);
+        if (keys->empty()) {
+            for (const auto& binding : f.editorBindings) keys->push_back(binding.first);
+        }
+        iterator->map = keys; iterator->index = 0; iterator->key = nullptr; return true;
+    };
     a.process_key = [](RimeSessionId, int sym, int mask) -> Bool { ++f.keys; f.sym = sym; f.mask = mask; return true; };
-    // Mirrors RimeGetContext: the highlighted slot is page-local (selected % page_size).
+    // Mirrors RimeGetContext: highlighted_candidate_index is local to page_no.
     a.get_context = [](RimeSessionId, RimeContext* c) -> Bool {
         static RimeCandidate candidates[10] = {};
         for (auto& candidate : candidates) candidate.text = const_cast<char*>("candidate");
-        c->menu.candidates = candidates; c->menu.num_candidates = 10;
-        c->menu.page_size = 5; c->menu.highlighted_candidate_index = f.highlighted;
-        return true;
+        c->menu.candidates = candidates; c->menu.num_candidates = f.numCandidates;
+        c->menu.page_no = f.pageNo; c->menu.page_size = f.pageSize;
+        c->menu.highlighted_candidate_index = f.highlighted; return true;
     };
     a.highlight_candidate_on_current_page = [](RimeSessionId, size_t i) -> Bool {
         if (f.highlightFails) return false;
@@ -464,36 +500,175 @@ void testCandidateSequence() {
     };
     a.highlight_candidate = [](RimeSessionId, size_t i) -> Bool {
         if (f.highlightFails) return false;
-        f.highlightedGlobal = i; f.highlighted = static_cast<int>(i % 5); return true;
+        f.highlightedGlobal = i; f.pageNo = static_cast<int>(i / f.pageSize);
+        f.highlighted = static_cast<int>(i % f.pageSize); return true;
     };
+    return a;
+}
+void testCandidateSequenceKeys() {
+    f = {}; auto a = candidateSequenceApi();
+    Engine engine(&a); engine.start("shared", "user"); engine.begin(1, "editor");
+    f.schema = "wanxiang_pro";
+    f.processors = {"ascii_composer", "speller"};
+    CHECK(engine.sequenceKeys(false).empty() && engine.sequenceKeys(true).empty());
+    f.processors = {"super_sequence", "lua_translator@super_sequence"};
+    CHECK(engine.sequenceKeys(false).empty());
+    f.processors = {"ascii_composer", "lua_processor@*wanxiang.super_sequence*P", "speller"};
+    const std::vector<std::string> defaults = {"Control+j", "Control+k", "Control+l", "Control+p"};
+    CHECK(engine.sequenceKeys(false) == defaults && engine.sequenceKeys(true) == defaults);
+    f.schemaValues["super_sequence/pin"] = "Control+bracketleft";
+    const std::vector<std::string> luaCustom = {"Control+j", "Control+k", "Control+l", "Control+bracketleft"};
+    CHECK(engine.sequenceKeys(false) == luaCustom && engine.sequenceKeys(true) == luaCustom);
+    f.schema = "luna_pinyin";
+    CHECK(engine.sequenceKeys(false).empty() && engine.sequenceKeys(true).empty());
+    f.editorBindings = {{"Control+Up", "manual_up"}, {"Control+Down", "manual_down"},
+                        {"Shift+Delete", "manual_delete"}, {"Control+Delete", "auto_delete"},
+                        {"Control+BackSpace", "delete_candidate"}};
+    f.processors = {"ascii_composer", "express_editor"};
+    const std::vector<std::string> declared = {"evo-editor-bindings-v1",
+        "Control+BackSpace", "delete_candidate", "Control+Delete", "auto_delete",
+        "Control+Down", "manual_down", "Control+Up", "manual_up", "Shift+Delete", "manual_delete"};
+    CHECK(engine.sequenceKeys(false).empty());
+    CHECK(engine.sequenceKeys(true) == declared);
+    f.processors = {"fluid_editor"}; CHECK(engine.sequenceKeys(true) == declared);
+    f.processors = {"express_editor@custom"}; CHECK(engine.sequenceKeys(true) == declared);
+    f.processors = {"lua_processor@express_editor", "not_fluid_editor"};
+    CHECK(engine.sequenceKeys(true).empty());
+    f.processors = {"express_editor"};
+    f.editorBindings = {{"Alt+bracketleft", "manual_up"}, {"Alt+bracketright", "manual_down"},
+                        {"Alt+Delete", "auto_delete"}};
+    const std::vector<std::string> custom = {"evo-editor-bindings-v1", "Alt+Delete", "auto_delete",
+        "Alt+bracketleft", "manual_up", "Alt+bracketright", "manual_down"};
+    CHECK(engine.sequenceKeys(true) == custom); // Raw declarations never invent defaults/reset/pin.
+    f.editorBindings = {{"Alt+bracketright", "manual_down"}};
+    CHECK(engine.sequenceKeys(true) == std::vector<std::string>({"evo-editor-bindings-v1", "Alt+bracketright", "manual_down"}));
+    f.editorBindings = {{"Alt+bracketleft", "manual_up"}};
+    CHECK(engine.sequenceKeys(true) == std::vector<std::string>({"evo-editor-bindings-v1", "Alt+bracketleft", "manual_up"}));
+    // Manual reset and automatic deletion remain independent of movement and each other.
+    f.editorBindings = {{"Shift+Delete", "manual_delete"}};
+    CHECK(engine.sequenceKeys(false).empty());
+    CHECK(engine.sequenceKeys(true) == std::vector<std::string>({"evo-editor-bindings-v1", "Shift+Delete", "manual_delete"}));
+    f.editorBindings = {{"Control+Delete", "auto_delete"}};
+    CHECK(engine.sequenceKeys(false).empty());
+    CHECK(engine.sequenceKeys(true) == std::vector<std::string>({"evo-editor-bindings-v1", "Control+Delete", "auto_delete"}));
+    // Unrelated, unknown, noop and empty actions must reach the frontend too.
+    f.editorBindings = {{"Control+BackSpace", "delete_candidate"}, {"F9", "unknown_action"},
+                        {"F10", "manual_pin"}, {"F11", "noop"}, {"F12", ""}};
+    CHECK(engine.sequenceKeys(true) == std::vector<std::string>({"evo-editor-bindings-v1",
+        "Control+BackSpace", "delete_candidate", "F10", "manual_pin", "F11", "noop",
+        "F12", "", "F9", "unknown_action"}));
+    // Preserve spelling, unsupported keys and every colliding declaration in iterator order.
+    f.editorBindings = {{"Control+period", "manual_up"}, {"Ctrl+period", "noop"},
+                        {"Control+.", "manual_down"}, {"Alt+Control+j", "manual_delete"},
+                        {"Control+Alt+j", "unknown_action"}, {"Super+F9", "auto_delete"},
+                        {"0x1008ff12", "manual_up"}, {"Control+KP_Enter", "manual_down"},
+                        {"Control+\\+", "manual_delete"}, {"Shift+Control+j", " manual_up "},
+                        {"", "noop"}};
+    f.editorBindingOrder = {"Super+F9", "Ctrl+period", "Control+period", "Control+.",
+        "Control+Alt+j", "Alt+Control+j", "Control+KP_Enter", "0x1008ff12", "Control+\\+", "Shift+Control+j", ""};
+    CHECK(engine.sequenceKeys(true) == std::vector<std::string>({"evo-editor-bindings-v1",
+        "Super+F9", "auto_delete", "Ctrl+period", "noop", "Control+period", "manual_up",
+        "Control+.", "manual_down", "Control+Alt+j", "unknown_action", "Alt+Control+j", "manual_delete",
+        "Control+KP_Enter", "manual_down", "0x1008ff12", "manual_up", "Control+\\+", "manual_delete",
+        "Shift+Control+j", " manual_up ", "", "noop"}));
+    // Failed string reads retain raw keys, including a slash key and a missing/non-string value.
+    f.editorBindings = {{"Control+slash", "manual_up"}, {"Control+/", "manual_down"},
+                        {"Ctrl+Delete", "auto_delete"}};
+    f.editorBindingOrder = {"Control+/", "Control+Delete", "Ctrl+Delete", "Control+slash"};
+    CHECK(engine.sequenceKeys(true) == std::vector<std::string>({"evo-editor-bindings-v1",
+        "Control+/", "", "Control+Delete", "", "Ctrl+Delete", "auto_delete", "Control+slash", "manual_up"}));
+    f.editorBindingOrder.clear();
+    f.editorBindings.clear(); CHECK(engine.sequenceKeys(true).empty());
+    f.editorBindings = {{"Alt+bracketleft", "manual_up"}, {"Alt+bracketright", "manual_down"},
+                        {"Alt+Delete", "auto_delete"}};
+    f.editorBindingsPresent = false; CHECK(engine.sequenceKeys(true).empty()); f.editorBindingsPresent = true;
+    const auto complete = a;
+    auto unavailable = [&] { CHECK(engine.sequenceKeys(true).empty()); a = complete; };
+    a.get_current_schema = nullptr; unavailable();
+    a.schema_open = nullptr; unavailable();
+    a.config_close = nullptr; unavailable();
+    a.config_list_size = nullptr; unavailable();
+    a.config_get_cstring = nullptr; unavailable();
+    a.config_begin_map = nullptr; unavailable();
+    a.config_next = nullptr; unavailable();
+    a.config_end = nullptr; unavailable();
+    // An older API table can retain non-null fixture pointers beyond data_size.
+    a.data_size = static_cast<int>(offsetof(RimeApi, config_list_size) - sizeof(a.data_size));
+    CHECK(!RIME_API_AVAILABLE(&a, config_list_size)); unavailable();
+    CHECK(engine.sequenceKeys(true) == custom);
+    // Lua capability keeps four slots and takes precedence over editor bindings and optional APIs.
+    f.schema = "wanxiang"; f.schemaValues.clear();
+    f.processors = {"lua_processor@*wanxiang.super_sequence*P", "express_editor"};
+    CHECK(engine.sequenceKeys(false) == defaults && engine.sequenceKeys(true) == defaults);
+    a.config_begin_map = nullptr; CHECK(engine.sequenceKeys(true) == defaults); a = complete;
+    engine.stop(); CHECK(engine.sequenceKeys(true).empty());
+}
+void testCandidateSequence() {
+    f = {}; auto a = candidateSequenceApi();
     Engine engine(&a); engine.start("shared", "user");
     auto value = engine.begin(1, "editor");
-    f.processors = {"ascii_composer", "speller"};
-    CHECK(engine.sequenceKeys().empty());
-    f.processors = {"ascii_composer", "lua_processor@*wanxiang.super_sequence*P", "speller"};
-    f.schemaValues["super_sequence/pin"] = "Control+bracketleft";
-    CHECK(engine.sequenceKeys() == std::vector<std::string>({"Control+j", "Control+k", "Control+l", "Control+bracketleft"}));
-    // Page-local target: highlight first, then the schema key with the frontend mask conversion.
+    // Page-local target: highlight first, then the schema key with frontend mask conversion.
     value = engine.action(1, value.revision, 14, 2, "112 4");
     CHECK(f.highlighted == 2 && f.keys == 1 && f.sym == 112 && f.mask == 4 && value.handled);
     value = engine.action(1, value.revision, 15, 7, "106 68");
-    CHECK(f.highlightedGlobal == 7 && f.keys == 2 && f.sym == 106 && f.mask == (4 | 64 | (1 << 26)));
+    CHECK(f.highlightedGlobal == 7 && f.pageNo == 1 && f.highlighted == 2 && f.keys == 2 &&
+          f.sym == 106 && f.mask == (4 | 64 | (1 << 26)));
+    auto reject = [&](int action, int index, const char* argument) {
+        const int keys = f.keys;
+        value = engine.action(1, value.revision, action, index, argument);
+        CHECK(f.keys == keys);
+    };
     // Stale, malformed or unhighlightable targets never send the key.
     CHECK(engine.action(1, value.revision - 1, 14, 0, "112 4").gate == Stale && f.keys == 2);
-    value = engine.action(1, value.revision, 14, 0, "bogus"); CHECK(f.keys == 2 && f.highlighted == 2);
-    value = engine.action(1, value.revision, 14, -1, "112 4"); CHECK(f.keys == 2);
-    f.highlightFails = true;
-    value = engine.action(1, value.revision, 14, 1, "112 4"); CHECK(f.keys == 2);
-    // librime answers false when the target is already highlighted; the key still applies.
+    reject(14, 0, "bogus"); CHECK(f.highlighted == 2);
+    reject(14, -1, "112 4"); reject(14, 0, "0 4");
+    f.highlightFails = true; reject(14, 1, "112 4");
+    // librime answers false for an already highlighted target; observed landing still permits it.
     f.highlighted = 1;
     value = engine.action(1, value.revision, 14, 1, "112 4"); CHECK(f.keys == 3);
-    f.highlightFails = false;
-    // Without the highlight entry point the selection must already be the target.
-    f.highlighted = 2;
-    a.highlight_candidate = nullptr;
-    value = engine.action(1, value.revision, 15, 1, "112 4"); CHECK(f.keys == 3 && f.highlightedGlobal == 7);
+    value = engine.action(1, value.revision, 15, 6, "112 4"); CHECK(f.keys == 4);
+    // Same slot on an earlier or later page is not the requested global candidate.
+    reject(15, 1, "112 4"); reject(15, 11, "112 4");
+    f.pageNo = -1; reject(14, 1, "112 4"); f.pageNo = 1;
+    f.pageSize = 0; reject(14, 1, "112 4"); f.pageSize = -1; reject(14, 1, "112 4"); f.pageSize = 5;
+    f.numCandidates = 0; reject(14, 1, "112 4");
+    f.numCandidates = 6; reject(14, 1, "112 4"); f.numCandidates = 5;
+    f.highlighted = -1; reject(14, 1, "112 4");
+    f.highlighted = 5; reject(14, 5, "112 4");
+    f.highlighted = 3; f.numCandidates = 3; reject(14, 3, "112 4"); f.numCandidates = 5;
+    // Missing highlight APIs fail closed even if page and slot already match the target.
+    f.highlighted = 2; f.highlightFails = false;
+    const auto complete = a;
+    a.highlight_candidate = nullptr; reject(15, 7, "112 4"); CHECK(f.highlightedGlobal == 7);
+    a = complete; a.highlight_candidate_on_current_page = nullptr; reject(14, 2, "112 4"); a = complete;
+    a.data_size = static_cast<int>(offsetof(RimeApi, highlight_candidate) - sizeof(a.data_size));
+    CHECK(!RIME_API_AVAILABLE(&a, highlight_candidate)); reject(15, 7, "112 4"); a = complete;
     engine.begin(2, "second");
-    CHECK(engine.action(1, value.revision, 14, 0, "112 4").gate == Stale && f.keys == 3);
+    CHECK(engine.action(1, value.revision, 14, 0, "112 4").gate == Stale && f.keys == 4);
+    engine.stop();
+}
+void testCandidateDeleteKeys() {
+    f = {}; auto a = candidateSequenceApi();
+    Engine engine(&a); engine.start("shared", "user");
+    auto value = engine.begin(1, "editor");
+    f.processors = {"express_editor"};
+    f.editorBindings = {{"Shift+Delete", "manual_delete"}, {"Control+Delete", "auto_delete"}};
+    CHECK(engine.sequenceKeys(true) == std::vector<std::string>({"evo-editor-bindings-v1",
+        "Control+Delete", "auto_delete", "Shift+Delete", "manual_delete"}));
+    // Both declared Delete bindings use the same target-protected dispatch path.
+    value = engine.action(1, value.revision, 14, 2, "65535 1");
+    CHECK(f.highlighted == 2 && f.keys == 1 && f.sym == 65535 && f.mask == 1 && value.handled);
+    value = engine.action(1, value.revision, 15, 7, "65535 4");
+    CHECK(f.highlightedGlobal == 7 && f.pageNo == 1 && f.highlighted == 2 && f.keys == 2 &&
+          f.sym == 65535 && f.mask == 4 && value.handled);
+    f.highlightFails = true;
+    value = engine.action(1, value.revision, 15, 2, "65535 4"); CHECK(f.keys == 2);
+    value = engine.action(1, value.revision, 15, 7, "65535 4"); CHECK(f.keys == 3);
+    const auto complete = a;
+    a.highlight_candidate = nullptr;
+    value = engine.action(1, value.revision, 15, 7, "65535 4"); CHECK(f.keys == 3);
+    a = complete; a.highlight_candidate_on_current_page = nullptr;
+    value = engine.action(1, value.revision, 14, 2, "65535 1"); CHECK(f.keys == 3);
     engine.stop();
 }
 void testReadOnlyRefresh() {
@@ -1065,6 +1240,119 @@ void testEvoPrismResolution() {
     f.enabledPresent = true; f.enabledTypes = {"zrm"}; f.resetPresent = true; f.resetType = "flypy";
     CHECK(rejected(workspace("bad-reset", {"zrm.prism.bin", "flypy.prism.bin"})));
 }
+void testInputTypeSelection() {
+    namespace fs = std::filesystem;
+    const TemporaryDirectory temporary;
+    const auto root = temporary.path(), shared = root / "shared", user = root / "user";
+    const auto build = user / "build", sharedBuild = shared / "build";
+    fs::create_directories(build); fs::create_directories(sharedBuild);
+    std::ofstream(build / "default.yaml") << "deployed";
+    std::ofstream(build / "test.schema.yaml") << "deployed";
+    std::ofstream(build / "other.schema.yaml") << "deployed";
+    std::ofstream(build / "test.a.prism.bin") << "deployed";
+    f = {}; auto a = api();
+    a.get_staging_dir_s = [](char* value, size_t size) {
+        std::snprintf(value, size, "%s", f.stagingDirectory.c_str());
+    };
+    a.get_prebuilt_data_dir_s = [](char* value, size_t size) {
+        std::snprintf(value, size, "%s", f.prebuiltDirectory.c_str());
+    };
+    a.get_current_schema = [](RimeSessionId, char* id, size_t size) -> Bool {
+        std::snprintf(id, size, "%s", f.schema.c_str()); return true;
+    };
+    a.select_schema = [](RimeSessionId, const char* schema) -> Bool {
+        f.schema = schema; f.inputTypeValues.clear(); f.inputTypeValues[f.resetType] = true;
+        return true;
+    };
+    f.inputTypesPresent = true; f.inputOptions = {{"a", "a"}, {"b", "b"}, {"c", "c"}};
+    f.enabledPresent = true; f.enabledTypes = {"a", "b"}; f.resetPresent = true; f.resetType = "a";
+    f.prismsRefSet = true; f.prismsRef = "input_types";
+    f.schemas = {{"test", "Test"}, {"other", "Other"}};
+    f.algebraKeys = {"a", "b"};
+    Engine engine(&a); engine.start(shared.string(), user.string());
+    CHECK(engine.inputTypeState("test", true).empty()); // No deployed main dictionary table.
+    std::ofstream(build / "test.table.bin");
+    CHECK(engine.inputTypeState("test", true).empty()); // Empty table is not deployed.
+    std::ofstream(build / "test.table.bin") << "deployed";
+    CHECK(engine.inputTypeState("test", true) == std::vector<std::string>({"a", "a"}));
+    CHECK(!engine.selectInputType("test", "b", true) && f.created == 0); // Missing prism, no editor synthesized.
+    std::ofstream(build / "test.b.prism.bin");
+    CHECK(engine.inputTypeState("test", true) == std::vector<std::string>({"a", "a"}));
+    CHECK(!engine.selectInputType("test", "b", true)); // Empty prism also cannot be selected.
+    fs::remove(build / "test.b.prism.bin"); fs::create_directory(build / "test.b.prism.bin");
+    CHECK(!engine.selectInputType("test", "b", true)); // A directory is not a compiled prism.
+    fs::remove(build / "test.b.prism.bin");
+    std::ofstream(sharedBuild / "test.b.prism.bin") << "deployed";
+    CHECK(engine.inputTypeState("test", true) == std::vector<std::string>({"a", "a", "b"}));
+    std::ofstream(build / "test.b.prism.bin");
+    CHECK(!engine.selectInputType("test", "b", true)); // Unusable staging copy shadows prebuilt.
+    fs::remove(build / "test.b.prism.bin");
+    CHECK(engine.inputTypeState("../test", true).empty());
+    f.dictionary = "../test";
+    CHECK(engine.inputTypeState("test", true).empty());
+    f.dictionary = "test"; f.inputOptions[1].second = "../b";
+    CHECK(!engine.selectInputType("test", "b", true)); // Unsafe prism aliases never reach the filesystem.
+    f.inputOptions[1].second = "b"; f.inputOptions.push_back({"../bad", "b"});
+    f.enabledTypes.push_back("../bad");
+    CHECK(!engine.selectInputType("test", "../bad", true));
+    f.enabledTypes.pop_back(); f.inputOptions.pop_back();
+    f.stagingDirectory = (root / "actual-staging").string();
+    f.prebuiltDirectory = (root / "actual-prebuilt").string();
+    fs::create_directory(f.stagingDirectory); fs::create_directory(f.prebuiltDirectory);
+    std::ofstream(fs::path(f.stagingDirectory) / "test.a.prism.bin") << "deployed";
+    std::ofstream(fs::path(f.prebuiltDirectory) / "test.table.bin") << "deployed";
+    CHECK(!engine.selectInputType("test", "b", true)); // API directories override default user/shared paths.
+    std::ofstream(fs::path(f.prebuiltDirectory) / "test.b.prism.bin") << "deployed";
+    CHECK(engine.inputTypeState("test", true) == std::vector<std::string>({"a", "a", "b"}));
+    f.stagingDirectory.clear(); f.prebuiltDirectory.clear();
+    CHECK(engine.inputTypeState("test", false).empty()); // Generic flags cannot grant EVO capability.
+    f.prismsRef = "other";
+    CHECK(engine.inputTypeState("test", true).empty()); // A declaration without the prism consumer is inert.
+    f.prismsRef = "input_types";
+    CHECK(engine.inputTypeState("test", true) == std::vector<std::string>({"a", "a", "b"}));
+    CHECK(!engine.selectInputType("missing", "b", true));
+    CHECK(!engine.selectInputType("test", "c", true)); // Catalogued but not compiled/enabled.
+    CHECK(!engine.selectInputType("test", "b", false));
+    CHECK(engine.selectInputType("test", "b", true) && f.created == 0); // No synthetic editor session.
+    auto current = engine.begin(1, "editor.one");
+    CHECK(current.gate == Ready && f.inputTypeValues["b"] && !f.inputTypeValues["a"]);
+    f.preedit = "unfinished"; f.commit = "must not cross editors";
+    CHECK(engine.selectInputType("test", "a", true, 1));
+    CHECK(f.preedit == "unfinished" && f.commit == "must not cross editors"); // No refresh/commit replay.
+    current = engine.begin(2, "editor.two");
+    CHECK(current.preedit.empty() && current.commit.empty() && current.candidates.empty() && f.freedCommit == 1);
+    CHECK(f.inputTypeValues["a"] && !f.inputTypeValues["b"]);
+    CHECK(!engine.selectInputType("test", "b", true, 1)); // Old editor ticket.
+    f.genericInputOptions = true;
+    CHECK(!engine.selectInputType("test", "b", true, 2)); // true/true is not an actual exclusive switch.
+    CHECK(f.inputTypeValues["a"] && !f.inputTypeValues["b"]);
+    fs::remove(build / "test.a.prism.bin");
+    CHECK(!engine.selectInputType("test", "b", true, 2)); // Still verify the old option hidden by a missing prism.
+    CHECK(f.inputTypeValues["a"] && !f.inputTypeValues["b"]);
+    std::ofstream(build / "test.a.prism.bin") << "deployed";
+    f.genericInputOptions = false; f.throwInputSelection = true;
+    bool threw = false;
+    try { engine.selectInputType("test", "b", true, 2); } catch (const std::runtime_error&) { threw = true; }
+    CHECK(threw && f.inputTypeValues["a"] && !f.inputTypeValues["b"]);
+    CHECK(engine.selectInputType("other", "b", true, 2) && f.inputTypeValues["a"]);
+    current = engine.action(2, current.revision, 3, 0, "other");
+    CHECK(f.schema == "other" && f.inputTypeValues["b"] && !f.inputTypeValues["a"]);
+    f.enabledTypes = {"a"};
+    current = engine.begin(3, "editor.three");
+    CHECK(f.inputTypeValues["a"] && !f.inputTypeValues["b"]); // Updated compiled choices evict preference.
+    f.enabledTypes = {"a", "b"}; engine.begin(4, "editor.four");
+    CHECK(f.inputTypeValues["a"] && !f.inputTypeValues["b"]);
+    CHECK(engine.selectInputType("other", "b", true, 4));
+    CHECK(engine.deploy());
+    engine.begin(5, "editor.five");
+    CHECK(f.inputTypeValues["a"] && !f.inputTypeValues["b"]); // Redeploy never carries stale live choices.
+    f.maintenance = true;
+    CHECK(engine.inputTypeState("other", true).empty() && !engine.selectInputType("other", "b", true));
+    f.maintenance = false;
+    engine.stop(); engine.start(shared.string(), user.string()); engine.begin(6, "editor.six");
+    CHECK(f.inputTypeValues["a"] && !f.inputTypeValues["b"]); // Kotlin restores reset after startup.
+    engine.stop();
+}
 void testCurrentSchemaPreference() {
     namespace fs = std::filesystem;
     const TemporaryDirectory temporary;
@@ -1094,7 +1382,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc != 1) { std::cerr << "usage: engine-test [--statistics]\n"; return 2; }
-        testInputContract(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequence(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSessionReuseAndEditorIsolation(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
+        testInputContract(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSessionReuseAndEditorIsolation(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

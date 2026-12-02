@@ -12,7 +12,6 @@
     <string name="rime_settings">Ajustes de Rime</string>
     <string name="settings_home_category_rime_engine">Motor de Rime</string>
     <string name="settings_home_rime_engine_summary">Esquemas, despliegue y diccionario de usuario</string>
-    <string name="settings_home_rime_scheme_updates_summary">Actualización de Wanxiang y de esquemas personalizados</string>
     <string name="rime_input_types">Tipo de entrada</string>
     <string name="rime_input_types_evo_only">Disponible solo con el motor librime-evo</string>
     <string name="rime_input_types_unsupported">El esquema actual no declara tipos de entrada</string>

@@ -25,11 +25,9 @@ import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.AdvancedSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.CandidatesSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.ClipboardSettingsFragment
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.DataBackupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardModesFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardSettingsFragment
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.RimeSchemeUpdatesFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.SymbolSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextEditingSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupFragment
@@ -118,8 +116,6 @@ private fun Fragment.settingsPageTitle(): String {
         is SymbolSettingsFragment -> R.string.emoji_and_symbols
         is TextEditingSettingsFragment -> R.string.text_editing
         is KeyboardModesFragment -> R.string.keyboard_modes_title
-        is DataBackupFragment -> R.string.settings_group_data
-        is RimeSchemeUpdatesFragment -> R.string.wanxiang_group
         is AdvancedSettingsFragment -> R.string.advanced
         is DeveloperFragment -> R.string.developer
         is LicensesFragment -> R.string.license

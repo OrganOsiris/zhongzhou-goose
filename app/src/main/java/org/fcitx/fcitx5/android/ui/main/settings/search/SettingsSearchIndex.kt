@@ -115,7 +115,6 @@ object SettingsSearchIndex {
     private val P_RIME =
         listOf(R.string.settings_search_group_android, R.string.settings_home_category_rime_engine)
     private val P_ENGINE = P_RIME + R.string.rime_settings
-    private val P_SCHEME = P_RIME + R.string.wanxiang_group
     private val P_CANDIDATES =
         listOf(R.string.settings_search_group_android, R.string.candidates_window)
 
@@ -327,11 +326,6 @@ object SettingsSearchIndex {
                 context.getString(R.string.rime_schema_selector_title),
                 "rime", "schema-selector", "Items", 1
             )
-        ),
-        SettingsSearchEntry(
-            R.string.wanxiang_group, P_RIME,
-            listOf("rime scheme updates", "方案更新", "万象更新", "自定义更新"),
-            route = SettingsRoute.RimeSchemeUpdates
         ),
 
 
@@ -1047,44 +1041,6 @@ object SettingsSearchIndex {
             R.string.symbol_catalog_kaomoji_title, P_ANDROID,
             listOf("catalog", "数据源", "颜文字库"),
             route = SettingsRoute.Symbol
-        ),
-
-        /* ===== Android：数据与备份 ===== */
-        SettingsSearchEntry(
-            R.string.settings_group_data, P_ANDROID,
-            listOf("data", "backup", "数据", "备份", "导入导出"),
-            route = SettingsRoute.DataBackup
-        ),
-        SettingsSearchEntry(
-            R.string.export_user_data, P_DATA,
-            listOf("export", "导出", "daochu", "备份"),
-            route = SettingsRoute.DataBackup
-        ),
-        SettingsSearchEntry(
-            R.string.import_user_data, P_DATA,
-            listOf("import", "导入", "daoru", "恢复"),
-            route = SettingsRoute.DataBackup
-        ),
-        SettingsSearchEntry(
-            R.string.browse_user_data_dir, P_DATA,
-            listOf("data dir", "用户数据目录", "文件", "目录"),
-            route = SettingsRoute.DataBackup
-        ),
-
-        SettingsSearchEntry(
-            R.string.scheme_update_title, P_SCHEME,
-            listOf("rime", "Rime方案更新", "自定义更新", "本地方案", "批量更新", "zip", "custom update"),
-            activityClass = org.fcitx.fcitx5.android.ui.main.rimeupdate.RimeSchemeUpdateActivity::class.java
-        ),
-        SettingsSearchEntry(
-            R.string.wanxiang_update, P_SCHEME,
-            listOf("wanxiang", "万象", "Rime方案更新", "方案更新", "词库更新", "模型下载"),
-            route = SettingsRoute.RimeSchemeUpdates
-        ),
-        SettingsSearchEntry(
-            R.string.wanxiang_advanced, P_SCHEME,
-            listOf("wanxiang settings", "万象高级设置", "拼写方案", "辅助码", "模糊音", "万象补丁"),
-            activityClass = org.fcitx.fcitx5.android.ui.main.wanxiang.WanxiangAdvancedActivity::class.java
         ),
 
         /* ===== Android：高级 ===== */

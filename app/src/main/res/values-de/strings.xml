@@ -12,7 +12,6 @@
     <string name="rime_settings">Rime-Einstellungen</string>
     <string name="settings_home_category_rime_engine">Rime-Engine</string>
     <string name="settings_home_rime_engine_summary">Schemata, Bereitstellung und Benutzerwörterbuch</string>
-    <string name="settings_home_rime_scheme_updates_summary">Wanxiang-Update und benutzerdefiniertes Schema-Update</string>
     <string name="rime_input_types">Eingabetyp</string>
     <string name="rime_input_types_evo_only">Nur mit der librime-evo-Engine verfügbar</string>
     <string name="rime_input_types_unsupported">Das aktuelle Schema deklariert keine Eingabetypen</string>

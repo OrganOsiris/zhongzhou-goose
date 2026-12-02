@@ -133,6 +133,20 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
         enableUiOn = { landedEffectEnabled.getValue() }
     )
 
+    // 落字字符类别控制：三类可独立勾选。默认全开（保持老用户升级后行为不变）。
+    val landedAllowHan = switch(
+        R.string.landed_allow_han, "landed_allow_han", true,
+        enableUiOn = { landedEffectEnabled.getValue() }
+    )
+    val landedAllowAlpha = switch(
+        R.string.landed_allow_alpha, "landed_allow_alpha", true,
+        enableUiOn = { landedEffectEnabled.getValue() }
+    )
+    val landedAllowSymbol = switch(
+        R.string.landed_allow_symbol, "landed_allow_symbol", true,
+        enableUiOn = { landedEffectEnabled.getValue() }
+    )
+
     // 豆包「柔性反馈」：按键按下时的果冻形变，默认关闭。
     val keyJellyEnabled = switch(R.string.key_jelly_enable, "key_jelly_enabled", false)
 

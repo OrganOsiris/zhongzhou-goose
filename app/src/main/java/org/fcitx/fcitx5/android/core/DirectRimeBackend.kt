@@ -15,9 +15,7 @@ import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.core.engine.RimeEngineStore
-import org.fcitx.fcitx5.android.data.WanxiangAdvancedFiles
 import org.fcitx.fcitx5.android.data.RimeProfileImportTransaction
-import org.fcitx.fcitx5.android.data.RimeProfileUpdateInstaller
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.utils.LogTag
 import org.fcitx.fcitx5.android.utils.Logx
@@ -254,7 +252,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
                 startupStage("config") { config.load() }
                 startupStage("engine-selection") { engineOperations.configureSelectedEngine() }
                 startupStage("native") { Native.start(shared.absolutePath, config.user.absolutePath, BuildConfig.VERSION_NAME,
-                    fullCheck = engineOperations.newActivation || WanxiangAdvancedFiles.needsDeploymentRepair(config.user),
+                    fullCheck = engineOperations.newActivation,
                     minLogLevel = DirectRimeEngineLog.minLevel()) }
                 started = true
                 startupError = ""
@@ -811,16 +809,6 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override suspend fun setAddonState(name: Array<String>, state: BooleanArray) { require(state.all { it }) { "Rime 引擎不可关闭" } }
     override suspend fun getAddonSubConfig(addon: String, path: String): RawConfig {
         if (path.startsWith("input-types/")) return onOwner { inputTypeOperations.read(path.removePrefix("input-types/")) }
-        if (path.startsWith("wanxiang-settings/")) {
-            val file = path.removePrefix("wanxiang-settings/")
-            return onOwner {
-                org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
-                require(WanxiangAdvancedFiles.source(file))
-                config.requireUpdateTarget(config.current, config.user.canonicalPath)
-                val snapshot = kotlinx.serialization.json.Json.encodeToString(WanxiangAdvancedFiles.snapshot(config.user, file, shared))
-                RawConfig(arrayOf(RawConfig("Snapshot", snapshot)))
-            }
-        }
         return onOwner { when(path) {
             "profile-manager" -> config.directoryState()
             "schema-selector" -> RawConfig(arrayOf(RawConfig("Items", if (started) Native.schemaSelection() else "")))
@@ -837,36 +825,6 @@ class DirectRimeBackend(context: Context) : InputEngine {
                 onOwner { inputTypeOperations.select(config) { request.ensureActive() } }
             }
             "engine-variant-switch" -> switchEngineVariant()
-            "wanxiang-settings-repair" -> withContext(NonCancellable) { maintain {
-                org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
-                this@DirectRimeBackend.config.requireUpdateTarget(config.findByName("Profile")!!.value, config.findByName("Path")!!.value)
-                restartNative()
-            } }
-            "wanxiang-settings-save" -> withContext(NonCancellable) { maintain {
-                org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
-                val plan = DirectRimeMaintenanceFiles.prepareSettings(
-                    context,
-                    this@DirectRimeBackend.config,
-                    config,
-                )
-                RimeProfileUpdateInstaller.install(plan, ::stopNativeForRestart, ::restartNative)
-            } }
-            "rime-custom-update" -> withContext(NonCancellable) { maintain {
-                org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
-                DirectRimeMaintenanceFiles.prepareCustomUpdate(
-                    context,
-                    this@DirectRimeBackend.config,
-                    config,
-                )?.let { RimeProfileUpdateInstaller.install(it, ::stopNativeForRestart, ::restartNative) }
-            } }
-            "wanxiang-update" -> withContext(NonCancellable) { maintain {
-                org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
-                DirectRimeMaintenanceFiles.prepareWanxiangUpdate(
-                    context,
-                    this@DirectRimeBackend.config,
-                    config,
-                )?.let { RimeProfileUpdateInstaller.install(it, ::stopNativeForRestart, ::restartNative) }
-            } }
             "deploy" -> redeploy()
             "sync" -> synchronize()
             "schema-selector" -> maintain {

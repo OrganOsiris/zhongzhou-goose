@@ -45,15 +45,8 @@ object ThemeManager {
     }
 
     val BuiltinThemes = listOf(
-        ThemePreset.MaterialLight,
-        ThemePreset.MaterialDark,
         ThemePreset.PixelLight,
         ThemePreset.PixelDark,
-        ThemePreset.NordLight,
-        ThemePreset.NordDark,
-        ThemePreset.DeepBlue,
-        ThemePreset.Monokai,
-        ThemePreset.AMOLEDBlack,
     )
 
     val DefaultTheme = ThemePreset.PixelDark

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.core.engine
 
-import org.fcitx.fcitx5.android.data.WanxiangYaml
+import org.fcitx.fcitx5.android.data.RimeYaml
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -53,7 +53,7 @@ class RimeInputTypesRepositoryTest {
     private fun scalar(node: org.yaml.snakeyaml.nodes.Node?) = (node as ScalarNode).value
 
     private fun patchInputTypes(file: File = File(temp.root, "wanxiang.custom.yaml")): Pair<List<String>, String?> {
-        val yaml = WanxiangYaml()
+        val yaml = RimeYaml()
         val root = yaml.document(file.readText())
         val patch = yaml.member(root, "patch") as MappingNode
         val enabled = (yaml.member(patch, "input_types/enabled") as SequenceNode).value
@@ -145,7 +145,7 @@ class RimeInputTypesRepositoryTest {
         // The nested form is edited in place, not duplicated with dotted keys.
         assertTrue(text.contains("enabled:"))
         assertTrue(!text.contains("input_types/enabled:"))
-        val yaml = WanxiangYaml()
+        val yaml = RimeYaml()
         val patch = yaml.member(yaml.document(text), "patch") as MappingNode
         val group = yaml.member(patch, "input_types") as MappingNode
         assertEquals("pinyin", scalar(yaml.member(group, "reset")))
@@ -223,7 +223,7 @@ class RimeInputTypesRepositoryTest {
 
         val text = File(dir, "wanxiang.custom.yaml").readText()
         assertTrue(text.contains("- zrm"))
-        val yaml = WanxiangYaml()
+        val yaml = RimeYaml()
         val patch = yaml.member(yaml.document(text), "patch") as MappingNode
         val group = yaml.member(patch, "input_types") as MappingNode
         assertEquals(listOf("zrm", "pinyin"), (yaml.member(group, "enabled") as SequenceNode).value.map { (it as ScalarNode).value })

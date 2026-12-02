@@ -486,6 +486,15 @@ abstract class BaseKeyboard(
     private val composeAwareKeys = mutableListOf<ComposeAwareKey>()
 
     /**
+     * 本次合成态切换是否真的重建了按键视图。
+     *
+     * 中文输入每个词会触发 2 次合成态切换；若视图树没变，子类就不该重建
+     * 特键/文本键缓存（那需要递归遍历整棵视图树，代价随自定义键数量线性增长）。
+     */
+    protected var composeViewsRecreated = false
+        private set
+
+    /**
      * Gesture configuration each [KeyView] was *built* with, keyed by the view.
      *
      * Needed because [applyBehaviorPopupBindings] replaces `onGestureListener` with a wrapper
@@ -1695,6 +1704,11 @@ abstract class BaseKeyboard(
         effectView.landedDirection = effectPrefs.landedEffectDirection.getValue()
         effectView.landedSizeFactor = effectPrefs.landedEffectSize.getValue() / 100f
         effectView.landedSpeedFactor = effectPrefs.landedEffectSpeed.getValue() / 100f
+        // 三类字符是否参与落字特效（虎壳 PC 版同样分类逻辑的移植）
+        effectView.landedAllowHan = effectPrefs.landedAllowHan.getValue()
+        effectView.landedAllowAlpha = effectPrefs.landedAllowAlpha.getValue()
+        effectView.landedAllowSymbol = effectPrefs.landedAllowSymbol.getValue()
+
         effectView.setSpeed(effectPrefs.keyEffectSpeed.getValue() / 100f)
         effectView.setDensity(effectPrefs.keyEffectDensity.getValue() / 100f)
         val customEffectColor = effectCustomColor()
@@ -2210,6 +2224,9 @@ abstract class BaseKeyboard(
     open fun onCompositionStateChanged(composing: Boolean) {
         if (this.composing == composing) return
         this.composing = composing
+        // 默认没有重建视图；只有下面 recreateList 非空时才置 true。
+        // 子类据此跳过无谓的整树遍历（合成态切换在中文输入中每词发生两次）。
+        composeViewsRecreated = false
         // The attached rows are about to be mutated in place (compose-aware views get
         // recreated). Evict the cache entry holding them so a later reload can never
         // reuse rows that were modified under a different composition state.
@@ -2228,10 +2245,10 @@ abstract class BaseKeyboard(
             PendingUpdate(item, activeDef, activeAppearance, needsRecreate)
         }
 
-        // First, rebind behaviors on existing views so taps during transition already use new actions.
-        updates.forEach { u ->
-            applyBehaviorPopupBindings(u.item.keyView, u.item.baseline, u.activeDef.behaviors, u.activeDef.popup)
-        }
+        // 性能优化：删掉了这里的第一轮 applyBehaviorPopupBindings。
+        // 该循环紧接着在重建之后又完整执行了一遍（下方 updates.forEach），中间没有
+        // 任何会让用户点击的操作；重复绑定只会让每个 compose-aware 键多做一次
+        // 监听器解绑/重绑 + 状态刷新。自定义键越多，这份浪费越明显。
 
         // Never swap out a view that currently has a finger on it: the old instance owns the
         // in-flight gesture (repeat job, long-press job, popup), and replacing it mid-press
@@ -2240,6 +2257,8 @@ abstract class BaseKeyboard(
         val recreateList = updates.filter { it.needsRecreate && !isKeyHeld(it.item.keyView) }
         val deferred = updates.filter { it.needsRecreate && isKeyHeld(it.item.keyView) }
         if (recreateList.isNotEmpty()) {
+            // 视图树真的变了，通知子类重建特键/文本键缓存。
+            composeViewsRecreated = true
             val parents = recreateList
                 .mapNotNull { it.item.keyView.parent as? ViewGroup }
                 .distinct()

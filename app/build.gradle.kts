@@ -55,6 +55,8 @@ android {
             resValue("mipmap", "app_icon_round", "@mipmap/ic_launcher_round")
             resValue("string", "app_name", "中州鹅")
             proguardFile("proguard-rules.pro")
+            isMinifyEnabled = true
+            signingConfig = signingConfigs.getByName("debug")
         }
         debug {
             resValue("mipmap", "app_icon", "@mipmap/ic_launcher_debug")

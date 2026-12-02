@@ -12,7 +12,6 @@
     <string name="rime_settings">Rime 設定</string>
     <string name="settings_home_category_rime_engine">Rime エンジン</string>
     <string name="settings_home_rime_engine_summary">入力スキーム、デプロイ、ユーザー辞書</string>
-    <string name="settings_home_rime_scheme_updates_summary">万象アップデートとカスタム入力スキームの更新</string>
     <string name="rime_input_types">入力タイプ</string>
     <string name="rime_input_types_evo_only">librime-evo エンジンでのみ使用できます</string>
     <string name="rime_input_types_unsupported">現在の入力スキームには入力タイプの宣言がありません</string>

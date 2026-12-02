@@ -2,8 +2,6 @@
 package org.fcitx.fcitx5.android.ui.common
 
 import android.app.Activity
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -13,9 +11,6 @@ import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
 import org.fcitx.fcitx5.android.ui.common.OperationStatusView.State
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
-import org.fcitx.fcitx5.android.ui.main.wanxiang.WanxiangSelection
-import org.fcitx.fcitx5.android.ui.main.wanxiang.WanxiangUpdateForm
-import org.fcitx.fcitx5.android.utils.settingsColor
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -27,8 +22,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.RuntimeEnvironment
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -121,43 +114,6 @@ class OperationStatusProgressTest {
         assertEquals("Connecting", status.detail.text.toString())
         assertEquals(View.VISIBLE, status.detail.visibility)
         assertEquals(View.GONE, details.visibility)
-    }
-
-    @Test fun currentFileProgressIsVisibleInLightDarkAndLargeTextForms() {
-        try {
-            for (name in listOf("light", "dark", "large")) {
-                val large = name == "large"
-                RuntimeEnvironment.setFontScale(if (large) 1.6f else 1f)
-                val activity = controller.get()
-                val context = SettingsUiPreferences.themedContext(activity, SettingsUiPreferences.read(activity).copy(
-                    mode = if (name == "dark") SettingsUiPreferences.MODE_DARK else SettingsUiPreferences.MODE_LIGHT,
-                    palette = SettingsUiPreferences.PALETTE_COMPAT, followKeyboardTheme = false))
-                val form = WanxiangUpdateForm(context, WanxiangSelection())
-                activity.setContentView(form)
-                form.layoutDirection = View.LAYOUT_DIRECTION_LTR
-                form.target.text = "rime\n/storage/emulated/0/Android/data/test/files/data/rime"
-                form.setBusy(true, true)
-                form.status.show("正在下载方案（1/3）", "rime-wanxiang-base.zip\n当前文件 25% · 1 MB / 4 MB", State.WORKING, 25)
-                val width = if (large) 320 else 360
-                form.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
-                form.layout(0, 0, width, 800)
-                val indicator = views(form.status).filterIsInstance<LinearProgressIndicator>().single()
-                assertEquals(25, indicator.progress)
-                assertFalse(indicator.isIndeterminate)
-                assertTrue(indicator.getGlobalVisibleRect(android.graphics.Rect()))
-                val output = System.getenv("WANXIANG_PROGRESS_PREVIEW_DIR") ?: continue
-                val bitmap = Bitmap.createBitmap(width, 800, Bitmap.Config.ARGB_8888)
-                try {
-                    val canvas = Canvas(bitmap)
-                    canvas.drawColor(context.settingsColor(com.google.android.material.R.attr.colorSurfaceContainer))
-                    form.draw(canvas)
-                    File(output, "download-$name.png").apply { parentFile!!.mkdirs() }.outputStream().use {
-                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
-                    }
-                } finally { bitmap.recycle() }
-            }
-        } finally { RuntimeEnvironment.setFontScale(1f) }
     }
 
     private fun assertDeterminate(expected: Int) {

@@ -32,7 +32,6 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutProf
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.TextKeyboardLayoutProfilePickerActivity
 import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeListActivity
 import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
-import org.fcitx.fcitx5.android.ui.main.rimeupdate.RimeSchemeUpdateActivity
 import org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity
 import org.fcitx.fcitx5.android.input.voice.js.JsAppButtonBinding
 import org.fcitx.fcitx5.android.utils.AppUtil
@@ -173,8 +172,6 @@ sealed class ButtonAction {
                 SettingsSymbolSettingsAction,
                 SettingsInputStatsAction,
                 SettingsJsPluginsAction,
-                SettingsSchemeUpdatesAction,
-                SettingsDataBackupAction,
                 SettingsAdvancedAction,
                 SettingsDeveloperAction,
                 SettingsAboutAction,
@@ -856,43 +853,6 @@ data object SettingsJsPluginsAction : ButtonAction() {
         })
     }
 }
-
-data object SettingsSchemeUpdatesAction : ButtonAction() {
-    override val id = "settings_scheme_updates"
-    override val defaultIcon = R.drawable.ic_settings_download
-    override val defaultLabelRes = R.string.scheme_update_title
-
-    override fun execute(
-        context: Context,
-        service: FcitxInputMethodService,
-        fcitx: FcitxConnection,
-        windowManager: InputWindowManager,
-        view: View?,
-        onActionComplete: (() -> Unit)?
-    ) {
-        context.startActivity(Intent(context, RimeSchemeUpdateActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        })
-    }
-}
-
-data object SettingsDataBackupAction : ButtonAction() {
-    override val id = "settings_data_backup"
-    override val defaultIcon = R.drawable.ic_baseline_settings_backup_restore_24
-    override val defaultLabelRes = R.string.settings_group_data
-
-    override fun execute(
-        context: Context,
-        service: FcitxInputMethodService,
-        fcitx: FcitxConnection,
-        windowManager: InputWindowManager,
-        view: View?,
-        onActionComplete: (() -> Unit)?
-    ) {
-        AppUtil.launchMainToRoute(context, SettingsRoute.DataBackup)
-    }
-}
-
 data object SettingsAdvancedAction : ButtonAction() {
     override val id = "settings_advanced"
     override val defaultIcon = R.drawable.ic_baseline_more_horiz_24

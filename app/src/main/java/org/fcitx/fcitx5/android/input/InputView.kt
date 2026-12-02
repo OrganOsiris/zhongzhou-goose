@@ -3261,6 +3261,10 @@ class InputView(
     init {
         oneHandOnRight = getStoredOneHandSide()
 
+        // 允许子 View（落字特效层）画到自己边界外面
+        clipChildren = false
+        clipToPadding = false
+
         // MUST call before any operation
         setupScope()
 
@@ -3291,7 +3295,7 @@ class InputView(
         // Stand-in until the wallpaper is decoded. updateBlurMaskThemeData() applies the real
         // background — inline for a solid colour, from its background coroutine for a
         // wallpaper — so the constructor no longer decodes anything (see D5).
-        customBackground.imageDrawable = ColorDrawable(theme.backgroundColor)
+        customBackground.imageDrawable = theme.backgroundDrawable(keyBorder)
         updateBlurMaskThemeData()
         
         if (windowManager.view.id == View.NO_ID) {

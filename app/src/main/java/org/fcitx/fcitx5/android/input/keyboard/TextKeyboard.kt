@@ -1893,23 +1893,27 @@ class TextKeyboard private constructor(
         get() = layoutState.auxBarConfig
 
     /** Re-apply the space key label from this keyboard's own input method. */
-    private fun refreshSpaceLabelFromState() {
-        updateSpaceLabel(layoutState.ime)
+    /**
+     * [rebuildViews] 为 false 时跳过特键缓存重建（调用方已确认视图树未变）。
+     * 合成态切换每词两次，这里若无条件遍历整树会抵消上游的性能优化。
+     */
+    private fun refreshSpaceLabelFromState(rebuildViews: Boolean = true) {
+        updateSpaceLabel(layoutState.ime, rebuildViews)
     }
 
-    private fun updateSpaceLabel(ime: InputMethodEntry?) {
+    private fun updateSpaceLabel(ime: InputMethodEntry?, rebuildViews: Boolean = true) {
         // 密码框固定走 default 布局、输入法不参与（keyboard-us 已移除，该 IC 无活动输入法，
         // 按键直接转发上屏）。此时空格键不应再显示上一次 Rime 方案名，改成有辨识度的提示，
         // 明确「这里不走输入法」。
         if (passwordDefaultLayout) {
             val hint = context.getString(R.string.space_bar_password_hint)
-            ensureSpecialKeyViewsInitialized()
+            if (rebuildViews) ensureSpecialKeyViewsInitialized()
             specialKeyViews.space.forEach { spaceKey ->
                 spaceKey.mainText.text = hint
             }
             return
         }
-        ensureSpecialKeyViewsInitialized()
+        if (rebuildViews) ensureSpecialKeyViewsInitialized()
         val spaces = specialKeyViews.space
         if (ime == null) {
             // 没有活动输入法时仍要显示布局里配好的自定义标签（未设置的键保持原样）。
@@ -1997,13 +2001,22 @@ class TextKeyboard private constructor(
 
     override fun onCompositionStateChanged(composing: Boolean) {
         super.onCompositionStateChanged(composing)
-        ensureSpecialKeyViewsInitialized()
+        // 性能优化：只有 BaseKeyboard 真的重建了按键视图时才刷新缓存。
+        // ensureSpecialKeyViewsInitialized() 会递归遍历整棵视图树并把 textKeys 标脏，
+        // 而中文输入每个词触发两次合成态切换——视图没变时重复遍历纯属浪费，
+        // 且代价随用户在默认布局上添加的自定义键数量线性增长（自定义越多越卡）。
+        if (composeViewsRecreated) {
+            ensureSpecialKeyViewsInitialized()
+        }
         // Compose-state switches may recreate key views; re-apply caps presentation immediately.
         updateCapsButtonIcon()
+        // updateAlphabetKeys 内部已对文本内容做 diff，只在真正变化时才 setText，
+        // 视图没变时它是一次 O(文本键数) 的轻量比较，不会再重写键面。
         updateAlphabetKeys()
         // 合成态重绑会把空格键面重置成外观自带的文字：没有自定义标签的键要按方案名补回来，
         // 否则进出合成态时方案名会变成一个空格。
-        refreshSpaceLabelFromState()
+        // 视图没变时不再重建特键缓存（避免每词两次的整树遍历）。
+        refreshSpaceLabelFromState(rebuildViews = composeViewsRecreated)
     }
 
     override fun onDeferredComposeRecreationsFlushed() {
@@ -2114,6 +2127,14 @@ class TextKeyboard private constructor(
         }
     }
 
+    /**
+     * 仅在文本真正变化时写入。TextView.setText 即使内容相同也会触发
+     * invalidate/自动缩放重算；合成态切换每词两次，自定义文本键越多浪费越大。
+     */
+    private fun TextKeyView.setTextIfChanged(newText: String) {
+        if (mainText.text?.toString() != newText) mainText.text = newText
+    }
+
     private fun updateAlphabetKeys() {
         val displayUppercase = isDisplayCapsOn()
         textKeys.forEach {
@@ -2138,19 +2159,19 @@ class TextKeyboard private constructor(
                 // 显示文本这个设置就等于没生效。但 Shift/Caps 的"小写变大写"仍然保留（见下方
                 // 的兼容注释），所以只应用大写那一支，不应用小写那一支。
                 if (keyDef.keepDisplayTextCase) {
-                    it.mainText.text = if (
+                    it.setTextIfChanged(if (
                         displayIsSingleLetter && (displayUppercase || keepLettersUppercase)
                     ) {
                         displayText.uppercase()
                     } else {
                         displayText
-                    }
+                    })
                     return@forEach
                 }
                 val characterIsSingleLetter = sourceFromDef && character.length == 1
                     && (character[0] in 'A'..'Z' || character[0] in 'a'..'z')
 
-                it.mainText.text = when {
+                it.setTextIfChanged(when {
                     keepLettersUppercase && displayIsSingleLetter -> displayText.uppercase()
                     keepLettersUppercase -> displayText
                     !displayUppercase && displayIsSingleLetter -> displayText.lowercase()
@@ -2158,7 +2179,7 @@ class TextKeyboard private constructor(
                     displayIsSingleLetter -> displayText.uppercase()
                     characterIsSingleLetter -> character.uppercase()
                     else -> displayText
-                }
+                })
             } else if (keyDef is KeyDef.Appearance.Text) {
                 val renderedText = it.mainText.text.toString()
                 val str = if (renderedText.isEmpty() || renderedText == keyDef.displayText) {
@@ -2167,11 +2188,11 @@ class TextKeyboard private constructor(
                     renderedText
                 }
                 if (str.length == 1 && (str[0] in 'A'..'Z' || str[0] in 'a'..'z')) {
-                     it.mainText.text = if (keepLettersUppercase) {
+                    it.setTextIfChanged(if (keepLettersUppercase) {
                         str.uppercase()
                     } else {
                         if (displayUppercase) str.uppercase() else str.lowercase()
-                    }
+                    })
                 }
             }
         }

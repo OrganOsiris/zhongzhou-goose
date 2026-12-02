@@ -1044,7 +1044,6 @@
     <!-- 設定首頁分組 -->
     <string name="settings_home_category_rime_engine">中州韻引擎</string>
     <string name="settings_home_rime_engine_summary">輸入方案、部署與使用者詞典</string>
-    <string name="settings_home_rime_scheme_updates_summary">萬象更新與自訂方案更新</string>
 
     <string name="settings_home_category_daily">日常調整</string>
     <string name="settings_home_category_more">按需進入</string>

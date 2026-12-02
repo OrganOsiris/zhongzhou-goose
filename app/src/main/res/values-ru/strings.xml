@@ -12,7 +12,6 @@
     <string name="rime_settings">Настройки Rime</string>
     <string name="settings_home_category_rime_engine">Движок Rime</string>
     <string name="settings_home_rime_engine_summary">Схемы, развёртывание и пользовательский словарь</string>
-    <string name="settings_home_rime_scheme_updates_summary">Обновление Wanxiang и пользовательских схем</string>
     <string name="rime_input_types">Тип ввода</string>
     <string name="rime_input_types_evo_only">Доступно только с движком librime-evo</string>
     <string name="rime_input_types_unsupported">Текущая схема не объявляет типы ввода</string>

@@ -196,6 +196,11 @@
     <string name="landed_effect_direction">落字方向</string>
     <string name="landed_effect_size">落字字号</string>
     <string name="landed_effect_speed">落字速度</string>
+    <string name="landed_allow_han">汉字</string>
+    <string name="landed_allow_alpha">字母和数字</string>
+    <string name="landed_allow_symbol">标点和符号</string>
+
+    <!-- 液态玻璃效果（Android 12+ 原生模糊） -->
     <string name="landed_direction_up">向上</string>
     <string name="landed_direction_down">向下</string>
     <string name="landed_direction_left">向左</string>
@@ -1113,7 +1118,6 @@
     <!-- 设置首页分组 -->
     <string name="settings_home_category_rime_engine">中州韵引擎</string>
     <string name="settings_home_rime_engine_summary">输入方案、部署与用户词典</string>
-    <string name="settings_home_rime_scheme_updates_summary">万象更新与自定义方案更新</string>
     <string name="settings_home_category_daily">日常调整</string>
     <string name="settings_home_category_more">按需进入</string>
     <string name="settings_group_input">输入与候选</string>

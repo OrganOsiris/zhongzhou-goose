@@ -317,14 +317,22 @@ extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(options)(JNIEnv* env, jobje
 extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(prewarmAssets)(JNIEnv* env, jobject) {
     try { return strings(env, instance().prewarmAssets()); } catch (const std::exception& e) { error(env, e); return nullptr; }
 }
-extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(sequenceKeys)(JNIEnv* env, jobject) {
-    try { return strings(env, instance().sequenceKeys()); } catch (const std::exception& e) { error(env, e); return nullptr; }
+extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(sequenceKeys)(JNIEnv* env, jobject, jboolean evo) {
+    try { return strings(env, instance().sequenceKeys(evo == JNI_TRUE)); } catch (const std::exception& e) { error(env, e); return nullptr; }
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(schemaSelection)(JNIEnv* env, jobject) {
     try { return string(env, instance().schemaSelection()); } catch (const std::exception& e) { error(env, e); return nullptr; }
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(currentSchema)(JNIEnv* env, jobject) {
     try { return string(env, instance().currentSchema()); } catch (const std::exception& e) { error(env, e); return nullptr; }
+}
+extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(inputTypeState)(JNIEnv* env, jobject, jstring schema, jboolean evo) {
+    try { return strings(env, instance().inputTypeState(string(env, schema), evo == JNI_TRUE)); }
+    catch (const std::exception& e) { error(env, e); return nullptr; }
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(selectInputType)(JNIEnv* env, jobject, jstring schema, jstring option, jboolean evo, jlong generation) {
+    try { return instance().selectInputType(string(env, schema), string(env, option), evo == JNI_TRUE, generation); }
+    catch (const std::exception& e) { error(env, e); return false; }
 }
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(selectSchemas)(JNIEnv* env, jobject, jobjectArray ids) {
     try {

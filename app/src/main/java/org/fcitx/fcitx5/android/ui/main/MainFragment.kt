@@ -158,12 +158,6 @@ class MainFragment : PaddingPreferenceFragment() {
                     SettingsRoute.InputMethodConfig(rimeSettingsTitle, "rime"),
                     R.string.settings_home_rime_engine_summary
                 )
-                addDestinationPreference(
-                    R.string.wanxiang_group,
-                    R.drawable.ic_baseline_sync_24,
-                    SettingsRoute.RimeSchemeUpdates,
-                    R.string.settings_home_rime_scheme_updates_summary
-                )
             }
 
             addCategory(getString(R.string.settings_home_category_daily)) {
@@ -198,12 +192,6 @@ class MainFragment : PaddingPreferenceFragment() {
             addCategory(getString(R.string.settings_home_category_more)) {
                 // 数据与备份从「高级」拆出：导入导出是用户主动执行的独立任务，
                 // 与「兼容性开关」这种一次性配置混在一页里互相干扰。
-                addDestinationPreference(
-                    R.string.settings_group_data,
-                    R.drawable.ic_baseline_settings_backup_restore_24,
-                    SettingsRoute.DataBackup,
-                    R.string.settings_group_data_summary
-                )
                 addDestinationPreference(
                     R.string.settings_group_advanced,
                     R.drawable.ic_baseline_more_horiz_24,

@@ -92,6 +92,23 @@ object DataManager {
         val actions = DataHierarchy.diff(oldDescriptor, newHierarchy)
         actions.forEach { Timber.d("Action: $it") }
         AssetMigration(dataDir) { appContext.assets.open(it) }.apply(actions)
+
+        // 完整性自检：descriptor 说有、磁盘上却没有的文件，从 assets 补回来。
+        // 修复场景：descriptor sha256 没变时 diff 返回空列表，但设备上的文件可能被
+        // 清理存储/异常中断/手动删除——此时不补的话 Native.start 会因找不到资源崩溃。
+        mainDescriptor.files.forEach { (path, sha256) ->
+            if (sha256.isBlank()) return@forEach
+            val target = File(dataDir, path)
+            if (!target.isFile) {
+                Timber.w("Asset integrity: missing file, restoring from assets: $path")
+                runCatching {
+                    target.parentFile?.mkdirs()
+                    appContext.assets.open(path).use { input ->
+                        FileUtil.writeAtomically(target) { output -> input.copyTo(output) }
+                    }
+                }.onFailure { Timber.e(it, "Asset integrity: restore failed for $path") }
+            }
+        }
         // save the new hierarchy as the data descriptor to be used in the next run
         // 原子写：进程在写中途被杀会留下半截 JSON，下次启动解析失败会退回空 descriptor
         // 并把所有 Delete/Create 动作重排一遍（表现为启动变慢 + 全量重同步）。

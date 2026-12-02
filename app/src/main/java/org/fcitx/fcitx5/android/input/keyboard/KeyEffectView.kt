@@ -127,6 +127,23 @@ class KeyEffectView @JvmOverloads constructor(
      */
     var landedSpeedFactor: Float = 1.0f
 
+    /**
+     * 「落字」面积倍率。1f = 仅键盘区域；2f+ 扩展到键盘上方。
+     * 用于决定粒子起点散布范围和速度衰减。
+     */
+    var landedAreaFactor: Float = 1.0f
+
+    /** 三类字符是否参与落字特效。默认全开，保持老用户行为不变。 */
+    var landedAllowHan: Boolean = true      // 汉字（CJK）
+    var landedAllowAlpha: Boolean = true    // 英文字母/数字
+    var landedAllowSymbol: Boolean = true   // 符号/标点/各类特殊字符
+
+    /** 键盘原始高度（未扩展前），用于计算粒子向上能飞多远。 */
+    var keyboardHeightPx: Float = 0f
+
+    /** 屏幕总高度（IME Window 高度），用于扩展落字范围到全屏。 */
+    var screenHeightPx: Float = 0f
+
     /** 特效主色，跟随主题强调色。 */
     var accentColor: Int = Color.WHITE
 
@@ -168,7 +185,16 @@ class KeyEffectView @JvmOverloads constructor(
      */
     fun onCommitText(text: String) {
         if (!landedEnabled || width <= 0 || height <= 0) return
-        val chars = text.filter { isCjk(it) }
+        // 虎壳分类逻辑：Han（汉字）/ Alpha（字母数字）/ Symbol（符号标点）三类，
+        // 每类可独立勾选是否参与落字。过滤掉控制字符、空格、代理对（emoji）。
+        val chars = text.filter { ch ->
+            when (classifyChar(ch)) {
+                CharCategory.Han -> landedAllowHan
+                CharCategory.Alpha -> landedAllowAlpha
+                CharCategory.Symbol -> landedAllowSymbol
+                CharCategory.None -> false
+            }
+        }
         if (chars.isEmpty()) return
         val now = SystemClock.uptimeMillis()
         // 落字用自己的速度倍率，不跟随按键特效的速度设置。
@@ -176,17 +202,28 @@ class KeyEffectView @JvmOverloads constructor(
         val life = (LANDED_LIFE_MS / sp).toLong()
         val r = Random(now.toInt() xor text.hashCode())
         // 字号：基准为键盘高度 11%，再乘用户设定的倍率。
-        val size = (height * 0.11f * landedSizeFactor.coerceIn(0.4f, 2f)).coerceIn(20f, 160f)
+        val kbH = keyboardHeightPx.takeIf { it > 0 } ?: height.toFloat()
+        val size = (kbH * 0.11f * landedSizeFactor.coerceIn(0.4f, 2f)).coerceIn(20f, 160f)
 
-        // 起点：键盘中部偏上，横向铺开，避免所有字叠在一点。
+        // 面积倍率：决定落字在垂直方向能飞多远。
+        // 1f = 仅键盘内（上限 kbH）；2f = 能飞到 2 倍键盘高度（即键盘上方整个屏幕）
+        val areaF = landedAreaFactor.coerceIn(1f, 5f)
+
+        // 起点：水平铺开，Y 根据键盘高度和面积算。
+        // KeyEffectView 可能被向上扩展（height > kbH），BaseKeyboard 顶部在 canvas 内的偏移 = height - kbH
+        val kbTopInCanvasY = (height - kbH).coerceAtLeast(0f)
+        // 键盘中部偏上（相对 BaseKeyboard）
+        val originY = kbTopInCanvasY + kbH * 0.55f
+        // 水平起点：View 中央（12-01 落字字符类别改动漏删了这一行定义，补回修复编译）
         val originX = width * 0.5f
-        val originY = height * 0.55f
+        // 水平散布始终基于 View 宽度
         val spreadX = width * 0.34f
-        val speed = height * 0.55f / sp
+        // 速度的垂直分量 = 键盘高度的 55%（基准）× 面积倍率（飞得更远）
+        val speed = kbH * 0.55f * areaF / sp
 
         val particles = chars.map { ch ->
             val baseX = originX + (r.nextFloat() - 0.5f) * spreadX
-            val baseY = originY + (r.nextFloat() - 0.5f) * height * 0.10f
+            val baseY = originY + (r.nextFloat() - 0.5f) * kbH * 0.10f
             // 沿主方向给速度，垂直方向加一点随机抖动，形成自然飘散。
             val jitter = (r.nextFloat() - 0.5f) * speed * 0.42f
             val (vx, vy) = when (landedDirection) {
@@ -472,17 +509,39 @@ class KeyEffectView @JvmOverloads constructor(
 
     private fun Float.toDegrees(): Float = (this * 180f / PI_F)
 
+    /** 落字分类：抄虎壳 LandedEffect.h 的 landedchar::classify。 */
+    private enum class CharCategory { None, Han, Alpha, Symbol }
+
     /**
-     * 是否为汉字（CJK 统一表意文字）。
-     * 覆盖基本区 U+4E00–U+9FFF、扩展 A U+3400–U+4DBF、扩展 B U+20000–U+2A6DF、
-     * 扩展 C U+2A700–U+2EBEF，以及兼容汉字 U+F900–U+FAFF。
+     * 字符分类（汉字 / 字母数字 / 符号标点），供落字特效过滤。
+     * 与虎壳 PC 版 LandedEffect.h 的 landedchar::classify 逻辑保持一致。
+     * - None：控制字符、空格、代理对（emoji 等），不参与
+     * - Han：CJK 汉字（基本区 + 扩展 A/B/C + 兼容汉字）
+     * - Alpha：英文字母 + 数字
+     * - Symbol：ASCII 标点、全角标点、全角 ASCII、常用符号（→★№ 等）
      */
-    private fun isCjk(ch: Char): Boolean = when (ch) {
-        in '\u4E00'..'\u9FFF' -> true
-        in '\u3400'..'\u4DBF' -> true
-        in '\uF900'..'\uFAFF' -> true
-        else -> false
-    } || (ch.code in 0x20000..0x2A6DF) || (ch.code in 0x2A700..0x2EBEF)
+    private fun classifyChar(ch: Char): CharCategory {
+        val c = ch.code
+        if (c < 0x20 || c == 0x7F) return CharCategory.None    // 控制字符
+        if (c == 0x20 || c == 0x3000) return CharCategory.None // 半角/全角空格
+        if (c in 0xD800..0xDFFF) return CharCategory.None      // 代理对（emoji 等）
+        // Han：CJK 汉字（覆盖基本区 + 扩展 A/B/C + 兼容汉字）
+        if (c in 0x4E00..0x9FFF) return CharCategory.Han
+        if (c in 0x3400..0x4DBF) return CharCategory.Han
+        if (c in 0x20000..0x2A6DF) return CharCategory.Han
+        if (c in 0x2A700..0x2EBEF) return CharCategory.Han
+        if (c in 0xF900..0xFAFF) return CharCategory.Han
+        // Alpha：英文字母 + 数字
+        if (c in 'A'.code..'Z'.code) return CharCategory.Alpha
+        if (c in 'a'.code..'z'.code) return CharCategory.Alpha
+        if (c in '0'.code..'9'.code) return CharCategory.Alpha
+        // Symbol：符号/标点
+        if (c in 0x21..0x7E) return CharCategory.Symbol       // ASCII 非字母（数字/标点）
+        if (c in 0x3001..0x303F) return CharCategory.Symbol   // 全角标点（，。！？、…）
+        if (c in 0xFF01..0xFF5E) return CharCategory.Symbol   // 全角 ASCII
+        if (c in 0x2000..0x2FFF) return CharCategory.Symbol   // 常用符号（→★№ 等）
+        return CharCategory.None
+    }
 
     /** 清空所有正在播放的特效（键盘重建时调用）。 */
     fun clear() {
