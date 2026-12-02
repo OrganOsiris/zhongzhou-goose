@@ -1055,12 +1055,6 @@ object SettingsSearchIndex {
             route = SettingsRoute.Symbol
         ),
 
-        /* ===== Android：数据与同步 ===== */
-        SettingsSearchEntry(
-            R.string.webdav_sync_title, P_DATA + R.string.webdav_sync_category,
-            listOf("webdav", "用户词库", "同步", "sync", "坚果云", "nutstore", "nextcloud", "备份", "backup"),
-            activityClass = org.fcitx.fcitx5.android.ui.main.settings.behavior.webdav.WebDavSyncActivity::class.java
-        ),
         /* ===== Android：高级 ===== */
         SettingsSearchEntry(
             R.string.advanced, P_ANDROID,
