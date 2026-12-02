@@ -51,12 +51,11 @@ android {
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("debug")
             resValue("mipmap", "app_icon", "@mipmap/ic_launcher")
             resValue("mipmap", "app_icon_round", "@mipmap/ic_launcher_round")
             resValue("string", "app_name", "中州鹅")
             proguardFile("proguard-rules.pro")
-            isMinifyEnabled = true
-            signingConfig = signingConfigs.getByName("debug")
         }
         debug {
             resValue("mipmap", "app_icon", "@mipmap/ic_launcher_debug")
@@ -72,6 +71,9 @@ android {
     androidResources {
         @Suppress("UnstableApiUsage")
         generateLocaleConfig = true
+        // 界面只提供简体中文：应用与依赖库的其它语言资源都不打进 APK，
+        // 系统语言、RTL 或第三方库自带的翻译都不会改变界面语言。
+        localeFilters += "zh-rCN"
     }
 
     testOptions {
