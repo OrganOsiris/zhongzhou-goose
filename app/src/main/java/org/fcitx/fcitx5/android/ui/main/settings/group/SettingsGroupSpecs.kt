@@ -14,7 +14,6 @@ import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.FontsetEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutProfileManagerActivity
-import org.fcitx.fcitx5.android.ui.main.settings.companion.CompanionThemeListActivity
 import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeListActivity
 import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 
@@ -135,14 +134,6 @@ object SettingsGroupSpecs {
                         R.string.icon_theme,
                         R.drawable.ic_icon_theme_24,
                         IconThemeListActivity::class.java,
-                        sectionTitle = R.string.settings_section_keyboard_appearance
-                    ),
-                    // 伙伴主题：决定键盘底部那条伙伴栏画什么（波浪 / 帧动画 / 参数都在主题文件里）。
-                    SettingsGroupEntry.activity(
-                        R.string.companion_theme,
-                        R.drawable.ic_baseline_palette_24,
-                        CompanionThemeListActivity::class.java,
-                        R.string.companion_theme_summary,
                         sectionTitle = R.string.settings_section_keyboard_appearance
                     ),
                     // 原先藏在「增强选项」这个空容器里，现在放到外观下。

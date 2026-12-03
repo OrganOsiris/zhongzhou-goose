@@ -56,18 +56,13 @@ import org.fcitx.fcitx5.android.core.KeyStates
 import org.fcitx.fcitx5.android.core.KeySym
 import org.fcitx.fcitx5.android.core.ScancodeMapping
 import org.fcitx.fcitx5.android.data.InputFeedbacks
-import org.fcitx.fcitx5.android.data.companion.CompanionTheme
-import org.fcitx.fcitx5.android.data.companion.CompanionThemeManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
-import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarPosition
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
-import org.fcitx.fcitx5.android.input.companion.CompanionBarView
-import org.fcitx.fcitx5.android.input.companion.CompanionTypingSpeed
 import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.GestureType
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.OnGestureListener
@@ -146,11 +141,6 @@ abstract class BaseKeyboard(
         super.onAttachedToWindow()
         syncStickyModifierController()
         refreshStickyModifierAppearance()
-        // 键盘实例可能跨窗口复用：设置页改过伙伴配置后，重新 attach 时按签名决定是否重建，
-        // 否则用户会看到"开关是开的，底部却没长出伙伴栏"。
-        if (lastCompanionSignature != readCompanionConfig().signature) {
-            post { reloadLayout() }
-        }
         // 「落字」上屏特效：注册上屏回调。lambda 每次读取 keyEffectView 字段，
         // 因此 reloadLayout 重建特效层后仍指向最新实例。
         // 语音等 provider 可能在后台线程上屏，统一 post 到主线程再绘制。
@@ -450,19 +440,6 @@ abstract class BaseKeyboard(
     private lateinit var keyRows: List<ConstraintLayout>
     // 「指尖生花」按键特效层：默认关闭时不创建
     private var keyEffectView: KeyEffectView? = null
-    // 伙伴栏：开启后键盘底部新增一条专属区域（见 reloadLayout / keyboardHeightScaleFactor）。
-    // 关闭时为 null，布局与未加伙伴功能之前完全一致。
-    private var companionBarView: CompanionBarView? = null
-    // 伙伴栏高度百分比（相对按键区总高度）；0 表示当前没开伙伴栏。
-    private var companionBarHeightPercent = 0f
-    // 上次布局用的伙伴配置签名：键盘实例会被窗口缓存复用，重新 attach 时靠它判断是否要重建。
-    private var lastCompanionSignature: String? = null
-    // 伙伴相关偏好变化时重建布局：开关与主题都会改变键盘高度/栏内容。
-    private val companionPrefListener = ManagedPreferenceProvider.OnChangeListener { key ->
-        if (key == KEY_COMPANION_BAR_ENABLED || key == KEY_COMPANION_THEME_NAME) {
-            onCompanionConfigChanged()
-        }
-    }
     // 特效中心换算用的窗口坐标缓冲区：按键与特效层各取一次，避免每次点击分配数组。
     private val keyRippleLocation = IntArray(2)
     private val keyRippleOriginLocation = IntArray(2)
@@ -561,8 +538,6 @@ abstract class BaseKeyboard(
 
     private companion object {
         const val MAX_CACHED_ROWS = 12
-        const val KEY_COMPANION_BAR_ENABLED = "companion_bar_enabled"
-        const val KEY_COMPANION_THEME_NAME = "companion_theme_name"
     }
 
     private var lastSplitLandscapeState = false
@@ -604,7 +579,6 @@ abstract class BaseKeyboard(
         clipChildren = false
         clipToPadding = false
         reloadLayout()
-        AppPrefs.getInstance().keyboard.registerOnChangeListener(companionPrefListener)
         spaceSwipeMoveCursor.registerOnChangeListener(spaceSwipeChangeListener)
         spaceCursorStepDp.registerOnChangeListener(spaceCursorStepChangeListener)
         spaceKeyLongPressBehavior.registerOnChangeListener(spaceLongPressChangeListener)
@@ -728,53 +702,6 @@ abstract class BaseKeyboard(
         return true
     }
 
-    /** 一次布局要用的伙伴配置快照。 */
-    private data class CompanionConfig(
-        val signature: String,
-        val themeId: String,
-        val companionTheme: CompanionTheme?,
-        val barPercent: Float
-    )
-
-    /**
-     * 读取当前伙伴配置。
-     *
-     * 关闭时返回空主题与 0 高度——调用方据此完全跳过伙伴栏，
-     * 布局结果与没加这个功能时完全一致。
-     */
-    private fun readCompanionConfig(): CompanionConfig {
-        val prefs = AppPrefs.getInstance().keyboard
-        if (!prefs.companionBarEnabled.getValue()) {
-            return CompanionConfig("off", "", null, 0f)
-        }
-        val themeId = CompanionThemeManager.activeThemeResolvedId()
-        val companionTheme = CompanionThemeManager.activeTheme()
-        val params = companionTheme.overlay.params
-        // 签名用于判断"配置是否变过"：主题内容也参与，重新导入同名主题同样会触发重建。
-        return CompanionConfig(
-            signature = "$themeId|${companionTheme.hashCode()}",
-            themeId = themeId,
-            companionTheme = companionTheme,
-            barPercent = params.barHeightPercent
-        )
-    }
-
-    /**
-     * 伙伴开关 / 主题变化：重建布局并让输入法窗口重算键盘高度。
-     *
-     * 键盘实例由窗口缓存复用，偏好变化不会自动重建视图；不主动刷新的话，
-     * 用户看到的就是"开关打开了但键盘毫无变化"。
-     */
-    private fun onCompanionConfigChanged() {
-        if (!isAttachedToWindow) {
-            // 未 attach 时无需处理：下次 attach 前会重新读配置（见 onAttachedToWindow）。
-            lastCompanionSignature = null
-            return
-        }
-        reloadLayout()
-        getService()?.inputView?.onKeyboardHeightSourceChanged()
-    }
-
     protected open fun reloadLayout() {
         dismissBackspaceClearPopup()
         val startedAt = SystemClock.elapsedRealtime()
@@ -813,19 +740,6 @@ abstract class BaseKeyboard(
         pendingComposeRecreations = null
         releaseAllTouchTargets()
         composeAwareKeys.clear()
-
-        // 伙伴栏：先读配置并建好视图，下面两套布局分支直接复用。
-        // 关闭时两者都为空，后续约束与未加伙伴功能时完全一致。
-        val companionConfig = readCompanionConfig()
-        lastCompanionSignature = companionConfig.signature
-        companionBarHeightPercent = companionConfig.barPercent
-        companionBarView = companionConfig.companionTheme?.let { companionTheme ->
-            CompanionBarView(context).apply {
-                accentColor = theme.accentKeyBackgroundColor
-                setCompanion(companionConfig.themeId, companionTheme)
-            }
-        }
-        val companionBar = companionBarView
 
         val splitKeyboard = splitKeyboardManager.shouldUseSplitKeyboard(width)
         // 自动判定结果单独留存：onSizeChanged 靠它判断"这一趟宽度变化是否改变了自动分体
@@ -1002,27 +916,14 @@ abstract class BaseKeyboard(
             }
 
             val mainGrid = constraintLayout()
-            // 伙伴栏挂在按键网格底部，按键行整体上移一行——按键大小不变，栏是"多出来的"。
-            companionBar?.let { bar ->
-                mainGrid.add(bar, lParams {
-                    height = 0
-                    verticalWeight = companionBarHeightPercent
-                    // 和最后一行连成一条垂直链，weight 才会被真正分配；缺了 top 约束高度会塌成 0。
-                    if (keyRows.isNotEmpty()) below(keyRows.last())
-                    bottomOfParent()
-                    leftOfParent()
-                    rightOfParent()
-                })
-            }
             keyRows.forEachIndexed { index, row ->
                 mainGrid.add(row, lParams {
                     height = 0
                     verticalWeight = rowHeightPercents.getOrElse(index) { 1f }
                     if (index == 0) topOfParent()
                     else below(keyRows[index - 1])
-                    if (index == keyRows.size - 1) {
-                        if (companionBar != null) above(companionBar) else bottomOfParent()
-                    } else above(keyRows[index + 1])
+                    if (index == keyRows.size - 1) bottomOfParent()
+                    else above(keyRows[index + 1])
                     centerHorizontally()
                 })
             }
@@ -1090,27 +991,14 @@ abstract class BaseKeyboard(
                 }
             }
         } else {
-            // 无辅助栏时伙伴栏直接挂在键盘底部：按键行全体上移，栏高由 keyboardHeightScaleFactor 补回来。
-            companionBar?.let { bar ->
-                add(bar, lParams {
-                    height = 0
-                    verticalWeight = companionBarHeightPercent
-                    // 和最后一行连成一条垂直链，weight 才会被真正分配；缺了 top 约束高度会塌成 0。
-                    if (keyRows.isNotEmpty()) below(keyRows.last())
-                    bottomOfParent()
-                    leftOfParent()
-                    rightOfParent()
-                })
-            }
             keyRows.forEachIndexed { index, row ->
                 add(row, lParams {
                     height = 0
                     verticalWeight = rowHeightPercents.getOrElse(index) { 1f }
                     if (index == 0) topOfParent()
                     else below(keyRows[index - 1])
-                    if (index == keyRows.size - 1) {
-                        if (companionBar != null) above(companionBar) else bottomOfParent()
-                    } else above(keyRows[index + 1])
+                    if (index == keyRows.size - 1) bottomOfParent()
+                    else above(keyRows[index + 1])
                     centerHorizontally()
                 })
             }
@@ -1421,10 +1309,7 @@ abstract class BaseKeyboard(
 
     open fun keyboardHeightScaleFactor(): Float {
         if (rowHeightPercents.isEmpty()) return 1f
-        // 伙伴栏是"多出来的一条"：把它的高度一并计入总比例，InputView 会把键盘整体调高，
-        // 所以按键的绝对高度不受影响（栏高 0 时与老行为完全一致）。
-        val total = rowHeightPercents.sum() + companionBarHeightPercent
-        return (total / 100f).coerceAtLeast(0.1f)
+        return (rowHeightPercents.sum() / 100f).coerceAtLeast(0.1f)
     }
 
     open fun preferredKeyboardHeightPercentOverride(): Int? = null
@@ -1915,9 +1800,6 @@ abstract class BaseKeyboard(
     }
 
     private fun requestKeyEffect(view: View) {
-        // 伙伴栏的波浪/帧动画要跟着输入速度走：所有按键（含辅助栏）都会经过这里。
-        // 同时把按键在键盘里的横向位置传过去，伙伴栏会在波浪对应位置激起涟漪。
-        CompanionTypingSpeed.onKeyDown(keyXFraction(view))
         refreshEffectPrefs()
         val effectView = keyEffectView ?: return
         val cx: Float
@@ -1945,18 +1827,6 @@ abstract class BaseKeyboard(
             view.width.toFloat(),
             view.height.toFloat()
         )
-    }
-
-    /** 按键中心相对键盘宽度的位置（0~1），供伙伴栏定位涟漪。 */
-    private fun keyXFraction(view: View): Float {
-        var x = 0f
-        var node: View? = view
-        while (node != null && node !== this) {
-            x += node.x
-            node = node.parent as? View
-        }
-        if (node !== this || width <= 0) return 0.5f
-        return ((x + view.width * 0.5f) / width).coerceIn(0f, 1f)
     }
 
     private var currentTextScale = 1.0f

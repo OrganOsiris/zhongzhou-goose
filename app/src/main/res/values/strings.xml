@@ -1358,19 +1358,4 @@
     <string name="rime_engine_version_value">librime version: %1$s</string>
     <string name="rime_engine_api_size_value">RimeApi data size: %1$d bytes</string>
     <string name="rime_engine_capabilities_value">Detected capabilities: %1$s</string>
-    <!-- 伙伴栏与伙伴主题 -->
-    <string name="companion_bar_enabled">Companion bar</string>
-    <string name="companion_bar_enabled_summary">Adds a dedicated strip below the keys. The keyboard grows taller and the keys keep their size.</string>
-    <string name="companion_theme">Companion theme</string>
-    <string name="companion_theme_summary">Import a companion theme file to decide what the strip draws</string>
-    <string name="companion_theme_import_json">Import JSON (no assets)</string>
-    <string name="companion_theme_import_zip">Import ZIP (with assets)</string>
-    <string name="companion_theme_imported">Imported: %1$s</string>
-    <string name="companion_theme_import_failed">Import failed: %1$s</string>
-    <string name="companion_theme_builtin">Built-in wave</string>
-    <string name="companion_theme_in_use">In use</string>
-    <string name="companion_theme_delete_confirm">Delete companion theme \"%1$s\"?</string>
-    <string name="companion_theme_deleted">Deleted</string>
-    <string name="companion_theme_empty">No companion theme imported yet</string>
-    <string name="companion_theme_format_hint">ZIP layout: theme.json plus sprite images. Declare the overlay type as wave / sprite / wave_sprite.</string>
 </resources>
