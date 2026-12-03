@@ -277,6 +277,8 @@ abstract class BaseKeyboard(
     private val swipeSymbolDirection by prefs.keyboard.swipeSymbolDirection
 
     private val spaceSwipeMoveCursor = prefs.keyboard.spaceSwipeMoveCursor
+    /** 空格键滑动光标灵敏度：每移动一格光标所需滑动的 dp，实时读取偏好。 */
+    private val spaceCursorStepDp = prefs.keyboard.spaceCursorStepDp
 
     /**
      * 空格键（[SpaceKey]/[MiniSpaceKey]）注册表：视图 + 它在布局里配置的划动动作。
@@ -308,8 +310,11 @@ abstract class BaseKeyboard(
      */
     private fun applySpaceSwipeThresholds(view: KeyView) {
         if (spaceSwipeMoveCursor.getValue()) {
-            view.swipeThresholdX = spaceCursorSwipeThreshold
-            view.swipeThresholdY = selectionSwipeThreshold * 1.5f
+            // 灵敏度实时读取偏好：每次触发/模式切换都会走到这里，改设置无需重建键盘。
+            // 纵向保持原有的 1.5 倍比例（横向一格 = 1 个 step；纵向一格更"重"）。
+            val step = dp(spaceCursorStepDp.getValue().toFloat())
+            view.swipeThresholdX = step
+            view.swipeThresholdY = step * 1.5f
         } else {
             view.swipeThresholdX = disabledSwipeThreshold
             view.swipeThresholdY = inputSwipeThreshold
@@ -343,9 +348,13 @@ abstract class BaseKeyboard(
         spaceKeys.removeAll { it.keyView === view }
     }
 
-    private val spaceSwipeChangeListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
-        // 手势监听器运行时读取开关（见 createKeyView），因此切模式只需同步"是否参与
-        // 手势"与阈值。已记录的基线也要一起更新，否则下一次重绑会从基线恢复出旧值。
+    /**
+     * 把当前开关/灵敏度同步到所有已登记的空格键，并更新重绑基线。
+     *
+     * 手势监听器运行时读取开关（见 createKeyView），因此切模式只需同步"是否参与手势"
+     * 与阈值。已记录的基线也要一起更新，否则下一次重绑会从基线恢复出旧值。
+     */
+    private fun refreshSpaceSwipeBindings() {
         spaceKeys.forEach { entry ->
             entry.keyView.swipeEnabled = spaceSwipeEnabledFor(entry.swipeAction)
             applySpaceSwipeThresholds(entry.keyView)
@@ -357,6 +366,15 @@ abstract class BaseKeyboard(
                 )
             }
         }
+    }
+
+    private val spaceSwipeChangeListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
+        refreshSpaceSwipeBindings()
+    }
+
+    /** 灵敏度数值变化时立即重设阈值，无需重建键盘。 */
+    private val spaceCursorStepChangeListener = ManagedPreference.OnChangeListener<Int> { _, _ ->
+        refreshSpaceSwipeBindings()
     }
 
     /**
@@ -415,16 +433,6 @@ abstract class BaseKeyboard(
 
     private val selectionSwipeThreshold = dp(10f)
     private val inputSwipeThreshold = dp(36f)
-
-    /**
-     * 空格键光标模式每格位移。
-     *
-     * 比 [selectionSwipeThreshold]（10dp，退格键等选择类手势）大一档：10dp 一格时手指在手
-     * 机上随便一划就是 5–6 个字，用户想挪两三个字极易冲过头；放大到 16dp 后同样的手部
-     * 过冲只多出不到一个字。起步不足一格的小幅拖动由
-     * [CustomGestureView.commitSwipeStepIfPending] 在抬手时补算一格，不影响「只想挪一个字」。
-     */
-    private val spaceCursorSwipeThreshold = dp(16f)
 
     // a rather large threshold effectively disables swipe of the direction
     private val disabledSwipeThreshold = dp(800f)
@@ -577,6 +585,7 @@ abstract class BaseKeyboard(
         clipToPadding = false
         reloadLayout()
         spaceSwipeMoveCursor.registerOnChangeListener(spaceSwipeChangeListener)
+        spaceCursorStepDp.registerOnChangeListener(spaceCursorStepChangeListener)
         spaceKeyLongPressBehavior.registerOnChangeListener(spaceLongPressChangeListener)
         // No listener registration on SplitKeyboardStateManager: it is an application-scoped
         // singleton that never notified anyone (notifyListeners had no callers), while every

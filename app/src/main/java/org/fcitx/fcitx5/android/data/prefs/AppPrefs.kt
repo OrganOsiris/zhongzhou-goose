@@ -253,6 +253,21 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         )
         val spaceSwipeMoveCursor =
             switch(R.string.space_swipe_move_cursor, "space_swipe_move_cursor", true)
+        /**
+         * 滑动空格键移动光标时，每移动一格光标所需滑动的距离（dp）。
+         * 数值越小越灵敏；默认 16dp 与原先硬编码的 `spaceCursorSwipeThreshold` 一致。
+         * 参考俏狐狸（Foxy）的 `cursor_step_dp`（「光标滑动步进」）设计。
+         */
+        val spaceCursorStepDp = int(
+            R.string.space_cursor_step_dp,
+            "space_cursor_step_dp",
+            16,
+            4,
+            48,
+            "dp",
+            2,
+            enableUiOn = { spaceSwipeMoveCursor.getValue() }
+        )
         val showLangSwitchKey =
             switch(R.string.show_lang_switch_key, "show_lang_switch_key", true)
         val textKeyboardLayoutProfile = ManagedPreference.PString(

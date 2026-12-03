@@ -103,3 +103,31 @@ APK 门禁为 `tools/verify-direct-rime-apk.py`、`tools/audit-direct-rime-link.
 [engine]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/engine-update
 [restore]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/implementation/user-data-restore
 [docs]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/documentation
+
+## 版本管理（跨电脑、跨 AI 强制约定）
+
+本项目**只用 Git 做版本管理**，不再把手工 `.bak` / `.orig` / `*_backup` 副本当作回滚依据。助手生成的备份只能放在本地 `.workbuddy/backups/`，且用完即删。
+
+| 项 | 约定 |
+| --- | --- |
+| 私人仓 | `OrganOsiris/<仓库名>`（private），只存当前用于打包 APK 的本目录源码 |
+| 默认分支 | `fx-rime-only` |
+| 远端 | `origin` = 私人仓（可读写）；`upstream` = 上游 `SandyYuR/fcitx5-android`（只读，禁止推送） |
+| 版本源 | OneDrive 中的本目录是唯一源码；`fcitx_fxliang_slik/fcitx5-android` 那份官方 fork 副本不入库 |
+| 禁止提交 | `.workbuddy/`、APK、`.gradle/`、`build/`、`local.properties`、签名密钥、Rime 用户数据、SDK 生成物 |
+
+每次接续（换电脑、换 AI、新会话）开工前必须先执行：
+
+```sh
+git status --short --branch
+git branch -vv
+git remote -v
+git fetch --prune origin
+git pull --rebase origin fx-rime-only
+```
+
+确认工作区没有未保存的用户改动后再动手；遇到冲突先解决并保留用户精剪状态，不确定就停下来问。本地未提交改动是用户的工作成果，禁止直接丢弃或覆盖。
+
+收尾必须提交并推送：**只 `git add` 明确列出的文件**（禁止 `git add -A` 全量暂存），提交信息用 `类型(范围): 中文说明`，然后 `git push origin fx-rime-only`。推送、发布、强推都需要用户明确授权；强推只能用 `--force-with-lease`。
+
+跨机同步曾把 `gradle/wrapper` 下的文件变成 42 字节文本或 0 字节，提交前确认 Wrapper 完好（`gradle-wrapper.jar` 约 43 KB）。具体机器上的构建环境差异记录在 `.workbuddy/memory/`，不入库。

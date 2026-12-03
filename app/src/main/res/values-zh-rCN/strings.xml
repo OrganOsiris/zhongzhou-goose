@@ -574,6 +574,7 @@
     <string name="open_rime_user_data_dir">即将打开应用数据目录。RIME 用户数据目录位于“data”下，并取决于当前目录配置。</string>
     <string name="generic_multiselect_min">至少需要选择 %1$d 项。</string>
     <string name="space_swipe_move_cursor">划动空格键以移动光标</string>
+    <string name="space_cursor_step_dp">光标滑动灵敏度</string>
     <string name="please_wait">请稍候…</string>
     <string name="rotate">旋转</string>
     <string name="flip">翻转</string>

@@ -589,6 +589,7 @@
     <string name="open_rime_user_data_dir">Application data directory will be opened. RIME user data directory is inside \"data\" and depends on the current profile.</string>
     <string name="generic_multiselect_min">At least %1$d item(s) must be selected.</string>
     <string name="space_swipe_move_cursor">Swipe on space key to move cursor</string>
+    <string name="space_cursor_step_dp">Cursor swipe sensitivity</string>
     <string name="please_wait">Please wait…</string>
     <string name="rotate">Rotate</string>
     <string name="flip">Flip</string>

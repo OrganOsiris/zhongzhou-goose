@@ -168,6 +168,7 @@ object SettingsSearchIndex {
         R.string.space_long_press_behavior to "space_long_press_behavior",
         R.string.space_key_label_mode to "space_key_label_mode",
         R.string.space_swipe_move_cursor to "space_swipe_move_cursor",
+        R.string.space_cursor_step_dp to "space_cursor_step_dp",
         R.string.show_lang_switch_key to "show_lang_switch_key",
         R.string.allow_ime_in_password_fields to "allow_ime_in_password_fields",
 
@@ -698,6 +699,11 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             R.string.space_swipe_move_cursor, P_KEYBOARD,
             listOf("cursor", "光标", "guangbiao", "划动空格"),
+            route = keyboard(BEHAVIOR)
+        ),
+        SettingsSearchEntry(
+            R.string.space_cursor_step_dp, P_KEYBOARD,
+            listOf("cursor", "光标", "guangbiao", "灵敏度", "sensitivity", "step", "步进"),
             route = keyboard(BEHAVIOR)
         ),
         SettingsSearchEntry(
