@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.data.companion
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -15,6 +16,9 @@ import org.fcitx.fcitx5.android.utils.appContext
 import timber.log.Timber
 import java.io.File
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.util.zip.ZipInputStream
 
 /**
@@ -103,8 +107,8 @@ object CompanionThemeManager {
      *
      * 带帧图素材的主题必须走 ZIP，否则图片无处安放，导入后只会得到一堆空帧。
      */
-    fun importFromJson(text: String): CompanionTheme {
-        val theme = parseTheme(text)
+    fun importFromJson(bytes: ByteArray): CompanionTheme {
+        val theme = parseTheme(decodeThemeText(bytes))
         require(theme.allSpritePaths.isEmpty()) {
             "该主题声明了图片素材，请把 theme.json 和图片一起打包成 ZIP 再导入"
         }
@@ -125,7 +129,7 @@ object CompanionThemeManager {
                 ?: temp.listFiles { f -> f.isFile && f.name.endsWith(".json", true) }
                     ?.firstOrNull()
                 ?: error("压缩包里没有 theme.json")
-            val theme = parseTheme(jsonFile.readBytes().toString(Charsets.UTF_8))
+            val theme = parseTheme(decodeThemeText(jsonFile.readBytes()))
             val missing = theme.allSpritePaths.filterNot { relative ->
                 val file = File(temp, relative)
                 file.isFile
@@ -186,7 +190,15 @@ object CompanionThemeManager {
     // ---------------------------------------------------------------- 内部
 
     private fun parseTheme(text: String): CompanionTheme {
-        val theme = json.decodeFromString<CompanionTheme>(text)
+        val theme = try {
+            json.decodeFromString<CompanionTheme>(text)
+        } catch (e: SerializationException) {
+            // 原始报错只有 offset，用户看不懂；这里直接点明最常见的两个原因。
+            throw IllegalArgumentException(
+                "主题 JSON 解析失败（${e.message}）。请确认文件以 UTF-8 保存、内容为合法 JSON",
+                e
+            )
+        }
         require(theme.name.isNotBlank()) { "主题缺少 name 字段" }
         require(theme.allSpritePaths.none { it.isBlank() }) { "sprites 里存在空路径" }
         require(theme.allSpritePaths.all { isSafeRelativePath(it) }) { "sprites 路径不合法" }
@@ -205,8 +217,43 @@ object CompanionThemeManager {
     private fun readThemeJson(file: File): CompanionTheme {
         require(file.isFile) { "缺少 $THEME_FILE_NAME" }
         require(file.length() <= MAX_JSON_BYTES) { "主题文件过大" }
-        return parseTheme(file.readBytes().toString(Charsets.UTF_8))
+        return parseTheme(decodeThemeText(file.readBytes()))
     }
+
+    /**
+     * 把主题文件解码成字符串。
+     *
+     * 用户常用记事本编辑主题文件：新版记事本默认存 UTF-8，旧版可能是 GBK，
+     * 「另存为 Unicode」还会带 BOM。这里按 BOM → 严格 UTF-8 → GBK 的顺序尝试，
+     * 都不行才报错，避免一份内容完全正确的文件因为编码被拒之门外。
+     */
+    private fun decodeThemeText(bytes: ByteArray): String {
+        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() &&
+            bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
+        ) {
+            return decodeStrict(bytes.copyOfRange(3, bytes.size), Charsets.UTF_8)
+                ?: throw IllegalArgumentException("主题文件不是合法的 UTF-8（BOM 后内容无法解码）")
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        }
+        decodeStrict(bytes, Charsets.UTF_8)?.let { return it }
+        // 回退：Windows 记事本旧版默认用系统 ANSI（中文即 GBK）。
+        decodeStrict(bytes, Charset.forName("GBK"))?.let { return it }
+        throw IllegalArgumentException("主题文件编码无法识别，请用 UTF-8 保存后重试")
+    }
+
+    /** 严格解码：遇到非法字节返回 null，而不是悄悄替换成问号。 */
+    private fun decodeStrict(bytes: ByteArray, charset: Charset): String? = runCatching {
+        charset.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes))
+            .toString()
+    }.getOrNull()
 
     /**
      * 把主题落到 `<root>/<id>/`：

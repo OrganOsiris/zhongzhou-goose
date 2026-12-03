@@ -263,7 +263,8 @@ class CompanionThemeListActivity : SettingsUiActivity() {
                         input.readBytes()
                     } ?: error("无法读取文件")
                     require(bytes.size <= MAX_JSON_BYTES) { "文件过大" }
-                    CompanionThemeManager.importFromJson(bytes.toString(Charsets.UTF_8))
+                    // 编码判定交给 CompanionThemeManager：兼容 BOM / UTF-8 / GBK。
+                    CompanionThemeManager.importFromJson(bytes)
                 }
             }
             handleImportResult(result)

@@ -1916,7 +1916,8 @@ abstract class BaseKeyboard(
 
     private fun requestKeyEffect(view: View) {
         // 伙伴栏的波浪/帧动画要跟着输入速度走：所有按键（含辅助栏）都会经过这里。
-        CompanionTypingSpeed.onKeyDown()
+        // 同时把按键在键盘里的横向位置传过去，伙伴栏会在波浪对应位置激起涟漪。
+        CompanionTypingSpeed.onKeyDown(keyXFraction(view))
         refreshEffectPrefs()
         val effectView = keyEffectView ?: return
         val cx: Float
@@ -1944,6 +1945,18 @@ abstract class BaseKeyboard(
             view.width.toFloat(),
             view.height.toFloat()
         )
+    }
+
+    /** 按键中心相对键盘宽度的位置（0~1），供伙伴栏定位涟漪。 */
+    private fun keyXFraction(view: View): Float {
+        var x = 0f
+        var node: View? = view
+        while (node != null && node !== this) {
+            x += node.x
+            node = node.parent as? View
+        }
+        if (node !== this || width <= 0) return 0.5f
+        return ((x + view.width * 0.5f) / width).coerceIn(0f, 1f)
     }
 
     private var currentTextScale = 1.0f
