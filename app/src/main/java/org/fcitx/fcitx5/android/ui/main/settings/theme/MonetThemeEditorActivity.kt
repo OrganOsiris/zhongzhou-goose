@@ -70,9 +70,6 @@ class MonetThemeEditorActivity : SettingsUiActivity() {
     private var isDark: Boolean = false
     private lateinit var mapping: MonetThemeMapping
     private lateinit var currentTheme: Theme.Monet
-    private var waterRippleResource: SystemColorResourceId? = null
-    private var waterRippleColorPreview: View? = null
-    private var waterRippleColorText: TextView? = null
     private var resetToDefaultOnSave = false
     
     // 颜色编辑项列表
@@ -121,7 +118,6 @@ class MonetThemeEditorActivity : SettingsUiActivity() {
         
         // 加载当前的映射配置
         mapping = MonetThemePrefs.getMapping(themeName) ?: MonetThemeMapping.createDefault(isDark)
-        waterRippleResource = MonetThemePrefs.getWaterRippleResource(themeName)
         currentTheme = buildThemeFromMapping()
         
         initUi()
@@ -131,22 +127,10 @@ class MonetThemeEditorActivity : SettingsUiActivity() {
         return ThemeMonet.createFromMapping(
             isDark = isDark,
             mapping = mapping,
-            waterRippleResource = waterRippleResource,
             context = this
         )
     }
 
-    private fun computeWaterRippleColor(theme: Theme.Monet): Int {
-        val shadow = theme.keyShadowColor
-        val background = ColorUtils.setAlphaComponent(theme.keyboardColor, 255)
-        val contrast = ColorUtils.calculateContrast(shadow, background)
-        return if (contrast < 1.35) {
-            ColorUtils.blendARGB(shadow, theme.accentKeyBackgroundColor, 0.72f)
-        } else {
-            ColorUtils.blendARGB(shadow, theme.accentKeyBackgroundColor, 0.28f)
-        }
-    }
-    
     private fun getColorForResource(resourceId: SystemColorResourceId): Int {
         return try {
             val colorResId = resources.getIdentifier(resourceId.resourceId, "color", "android")
@@ -256,10 +240,6 @@ class MonetThemeEditorActivity : SettingsUiActivity() {
             ))
         }
 
-        contentLayout.addView(createWaterRippleEditor(), LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
         contentLayout.bottomPadding = dp(28f)
 
         scrollView.addView(contentLayout)
@@ -327,63 +307,6 @@ class MonetThemeEditorActivity : SettingsUiActivity() {
         }
     }
 
-    private fun createWaterRippleEditor(): View {
-        val currentResource = waterRippleResource
-        val color = waterRippleResource?.let { getColorForResource(it) } ?: computeWaterRippleColor(currentTheme)
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = gravityCenter
-            verticalPadding = dp(8f)
-            horizontalPadding = dp(16f)
-            background = resources.getDrawable(android.R.drawable.list_selector_background, null)
-
-            val colorPreview = View(this@MonetThemeEditorActivity).apply {
-                backgroundColor = color
-                layoutParams = LinearLayout.LayoutParams(dp(32f), dp(32f)).apply {
-                    marginEnd = dp(12f)
-                }
-            }
-            waterRippleColorPreview = colorPreview
-            addView(colorPreview)
-
-            TextView(this@MonetThemeEditorActivity).apply {
-                text = "Water Ripple"
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    weight = 1f
-                }
-                setTextColor(settingsColor(android.R.attr.textColorPrimary))
-            }.also { addView(it) }
-
-            val colorText = TextView(this@MonetThemeEditorActivity).apply {
-                text = waterRippleResource?.let { formatResourceName(it) } ?: "Auto"
-                setTextColor(settingsColor(android.R.attr.textColorSecondary))
-                textSize = 12f
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(8f)
-                }
-            }
-            waterRippleColorText = colorText
-            addView(colorText)
-
-            setOnClickListener {
-                SystemColorResourcePickerDialog.show(
-                    this@MonetThemeEditorActivity,
-                    currentResource,
-                    allowClear = true,
-                    listener = object : SystemColorResourcePickerDialog.OnColorResourceSelectedListener {
-                        override fun onColorResourceSelected(resourceId: SystemColorResourceId?) {
-                            waterRippleResource = resourceId
-                            resetToDefaultOnSave = false
-                            currentTheme = buildThemeFromMapping()
-                            applyThemePreview(currentTheme)
-                            updateWaterRippleEditorUi(resourceId)
-                        }
-                    }
-                )
-            }
-        }
-    }
-    
     private fun showColorResourcePicker(item: ColorEditItem) {
         val currentResource = item.getter(mapping)
         
@@ -410,13 +333,11 @@ class MonetThemeEditorActivity : SettingsUiActivity() {
     
     private fun resetToDefaultColors() {
         mapping = MonetThemeMapping.createDefault(isDark)
-        waterRippleResource = null
         resetToDefaultOnSave = true
         currentTheme = buildThemeFromMapping()
         colorEditItems.forEach { item ->
             updateColorEditorUi(item, item.getter(mapping))
         }
-        updateWaterRippleEditorUi(null)
         applyThemePreview(currentTheme)
     }
 
@@ -431,12 +352,6 @@ class MonetThemeEditorActivity : SettingsUiActivity() {
         holder.resourceNameText.text = formatResourceName(resourceId)
     }
 
-    private fun updateWaterRippleEditorUi(resourceId: SystemColorResourceId?) {
-        val color = resourceId?.let { getColorForResource(it) } ?: computeWaterRippleColor(currentTheme)
-        waterRippleColorPreview?.backgroundColor = color
-        waterRippleColorText?.text = resourceId?.let { formatResourceName(it) } ?: "Auto"
-    }
-    
     private fun applyThemePreview(theme: Theme) {
         if (theme is Theme.Monet) {
             previewUi.setTheme(theme.toCustom())
@@ -488,10 +403,8 @@ class MonetThemeEditorActivity : SettingsUiActivity() {
         // 保存映射配置
         if (resetToDefaultOnSave) {
             MonetThemePrefs.deleteMapping(themeName)
-            MonetThemePrefs.saveWaterRippleResource(themeName, null)
         } else {
             MonetThemePrefs.saveMapping(themeName, mapping)
-            MonetThemePrefs.saveWaterRippleResource(themeName, waterRippleResource)
         }
         
         // 返回结果

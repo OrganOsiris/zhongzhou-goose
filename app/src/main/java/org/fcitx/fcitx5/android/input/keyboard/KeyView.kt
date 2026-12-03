@@ -15,8 +15,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.LayerDrawable
-import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import android.text.TextPaint
@@ -34,7 +32,6 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemePrefs.AltLabelSide
-import org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode
 import org.fcitx.fcitx5.android.data.theme.ThemePrefs.PunctuationPosition
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef.Appearance.Border
@@ -84,8 +81,6 @@ abstract class KeyView(
 
     val bordered: Boolean
     val borderStroke: Boolean
-    private val rippleMode: KeyRippleMode
-    val rippled: Boolean get() = rippleMode != KeyRippleMode.None
     val radius: Float
     val hMargin: Int
     val vMargin: Int
@@ -96,16 +91,6 @@ abstract class KeyView(
     protected val cornerLabelHorizontalSafeInset: Int
     protected val cornerLabelTopSafeInset: Int
 
-    /**
-     * 当前实际绘制出来的按键填充色；`null` 表示这枚键不画填充。
-     *
-     * 水波纹层画在所有按键下方，透明键本来应该让波纹直接透过去。若把它也当成遮挡物
-     * 在涟漪层上挖空，键内没有波纹而周围有，交界处就会显出一条按键轮廓。这里记录
-     * 填充色而不是事后猜 Drawable 的颜色：描边、阴影和按压高亮都可能让 Drawable 的
-     * alpha 看起来不是 0，只有实际填进键底的那个颜色能回答「这枚键是否透明」。
-     */
-    private var waterRippleFillColor: Int? = null
-
     /** 豆包「柔性反馈」：按键绘制时的果冻形变，关闭时为 null。 */
     private var jellyEffect: KeyJellyEffect? = null
 
@@ -113,7 +98,6 @@ abstract class KeyView(
         val prefs = ThemeManager.prefs
         bordered = prefs.keyBorder.getValue()
         borderStroke = prefs.keyBorderStroke.getValue()
-        rippleMode = prefs.keyRippleMode.getValue()
         if (prefs.keyJellyEnabled.getValue()) {
             jellyEffect = KeyJellyEffect(
                 view = this,
@@ -163,10 +147,7 @@ abstract class KeyView(
     @FloatRange(0.0, 1.0)
     var layoutMarginRight = 0f
 
-    var onWaterRippleRequest: ((keyView: KeyView, localX: Float, localY: Float) -> Unit)? = null
-    private val waterRippleOcclusionChangedListeners = LinkedHashSet<() -> Unit>()
-
-    /** 指尖生花：独立于水波纹开关的按键特效回调。 */
+    /** 指尖生花：按键特效回调。 */
     var onKeyEffectRequest: ((keyView: KeyView, localX: Float, localY: Float) -> Unit)? = null
 
     internal var statisticsKeyLabel: String? = null
@@ -207,15 +188,12 @@ abstract class KeyView(
             // 用户要的是"看不见的占位"，任何一层底色都会让它变成"没字的按键"。
             appearanceView.background = null
             appearanceView.foreground = null
-            waterRippleFillColor = null
         } else if (usesSpecialBackground()) {
             appearanceView.background = null
             appearanceView.foreground = null
-            waterRippleFillColor = null
         } else if (hasKeyBorder) {
             applyStandardBackground(theme)
         } else {
-            waterRippleFillColor = null
             setupPressHighlight()
         }
         add(appearanceView, lParams(matchParent, matchParent))
@@ -278,44 +256,14 @@ abstract class KeyView(
         else -> false
     }
 
-    /**
-     * 这枚键要不要作为水波纹的遮挡物。
-     *
-     * 水波纹层在按键下方，遮挡物的作用是把按键区域从涟漪里 [PorterDuff.Mode.CLEAR][android.graphics.PorterDuff.Mode.CLEAR]
-     * 掉，避免半透明键底透出波纹。完全透明（没有填充或填充 alpha 为 0）的键没有
-     * 需要遮挡的内容，挖空只会让「键内无波纹 / 键外有波纹」的交界显成轮廓。
-     */
-    internal fun shouldOccludeWaterRipple(): Boolean {
-        if (def.transparentBackground) return false
-        val fill = waterRippleFillColor ?: return false
-        if (Color.alpha(fill) == 0) return false
-        return hasKeyBorder
-    }
-
-    internal fun addWaterRippleOcclusionChangedListener(listener: () -> Unit) {
-        waterRippleOcclusionChangedListeners.add(listener)
-    }
-
-    internal fun removeWaterRippleOcclusionChangedListener(listener: () -> Unit) {
-        waterRippleOcclusionChangedListeners.remove(listener)
-    }
-
-    private fun notifyWaterRippleOcclusionChanged(previouslyOccluded: Boolean) {
-        if (previouslyOccluded != shouldOccludeWaterRipple()) {
-            waterRippleOcclusionChangedListeners.toList().forEach { it() }
-        }
-    }
-
     private fun applyStandardBackground(theme: Theme) {
         val bkgColor = resolveBackgroundColor(theme, defaultBackgroundColor(theme))
-        waterRippleFillColor = bkgColor
         appearanceView.background = standardBackgroundDrawable(bkgColor, theme)
         setupPressHighlight()
     }
 
     private fun applyPillBackground(theme: Theme) {
         val bkgColor = resolveBackgroundColor(theme, defaultBackgroundColor(theme))
-        waterRippleFillColor = bkgColor
         val borderOrShadowWidth = dp(1)
         appearanceView.background = if (bordered) {
             if (borderStroke) {
@@ -336,7 +284,7 @@ abstract class KeyView(
         setupPressHighlight(
             insetPillDrawable(
                 hMargin, vMargin,
-                if (rippled) Color.WHITE else theme.keyPressHighlightColor
+                theme.keyPressHighlightColor
             ),
             insetPillDrawable(hMargin, vMargin, theme.keyPressHighlightColor)
         )
@@ -354,23 +302,6 @@ abstract class KeyView(
             activatedHighlight != null -> activatedHighlight
             else -> highlightMaskDrawable(theme.keyPressHighlightColor)
         }
-        if (rippled) {
-            background = null
-            val activatedBackground = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_activated), persistentHighlight)
-            }
-            appearanceView.foreground = RippleDrawable(
-                ColorStateList.valueOf(theme.keyPressHighlightColor),
-                activatedBackground,
-                mask ?: highlightMaskDrawable(Color.WHITE)
-            ).apply {
-                // The activated fill and ripple mask share key coordinates. Nested padding
-                // would apply the fill's inset to the mask before its own inset, shrinking it.
-                paddingMode = LayerDrawable.PADDING_MODE_STACK
-            }
-            return
-        }
-
         background = null
         appearanceView.foreground = if (hasKeyBorder && borderStroke && mask == null) {
             StateListDrawable().apply {
@@ -404,32 +335,18 @@ abstract class KeyView(
      */
     internal fun setStickyActive(enabled: Boolean) {
         if (isStickyActiveAppearance == enabled) return
-        val previouslyOccluded = shouldOccludeWaterRipple()
         isStickyActiveAppearance = enabled
         stickySuppressesActivatedHighlight = enabled
         applyStickyAwareBackground()
         setupPressHighlight(pressHighlightMask)
         onStickyActiveAppearanceChanged(enabled)
-        notifyWaterRippleOcclusionChanged(previouslyOccluded)
     }
 
     override fun setActivated(activated: Boolean) {
         val changed = isActivated != activated
-        val previouslyOccluded = isStickyActiveAppearance && shouldOccludeWaterRipple()
         super.setActivated(activated)
         if (changed && isStickyActiveAppearance) {
-            updateStickyWaterRippleFillColor()
-            notifyWaterRippleOcclusionChanged(previouslyOccluded)
-        }
-    }
-
-    private fun updateStickyWaterRippleFillColor() {
-        if (def.transparentBackground || usesSpecialBackground()) return
-        // Match the state drawable: enabling sticky appearance does not activate the key.
-        waterRippleFillColor = when {
-            isStickyActiveAppearance && isActivated -> stickyActiveBackgroundColor()
-            hasKeyBorder -> resolveBackgroundColor(theme, defaultBackgroundColor(theme))
-            else -> null
+            applyStickyAwareBackground()
         }
     }
 
@@ -454,7 +371,6 @@ abstract class KeyView(
     private fun applyStickyAwareBackground() {
         // 占位键与空格/回车/布局切换键有各自的特形背景，粘滞键不会命中，保持原样。
         if (def.transparentBackground || usesSpecialBackground()) return
-        updateStickyWaterRippleFillColor()
         if (hasKeyBorder) {
             val normalColor = resolveBackgroundColor(theme, defaultBackgroundColor(theme))
             val normal = standardBackgroundDrawable(normalColor, theme)
@@ -561,7 +477,6 @@ abstract class KeyView(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> statisticsTouchActive = false
         }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            if (rippleMode == KeyRippleMode.Spread) onWaterRippleRequest?.invoke(this, event.x, event.y)
             onKeyEffectRequest?.invoke(this, event.x, event.y)
             jellyEffect?.start(event.x, event.y)
         }
@@ -570,7 +485,6 @@ abstract class KeyView(
 
     override fun onConfirmedOverlappingTap(x: Float, y: Float) {
         onStatisticsPress?.invoke(this)
-        if (rippleMode == KeyRippleMode.Spread) onWaterRippleRequest?.invoke(this, x, y)
         onKeyEffectRequest?.invoke(this, x, y)
         jellyEffect?.start(x, y)
         super.onConfirmedOverlappingTap(x, y)
@@ -592,7 +506,6 @@ abstract class KeyView(
                 val hInset = keyFaceHorizontalInset
                 val vInset = if (h < minHeight) 0 else min((h - minHeight) / 2, dp(16))
                 val bkgColor = resolveBackgroundColor(theme, theme.spaceBarColor)
-                waterRippleFillColor = bkgColor
                 appearanceView.background = insetRadiusDrawable(hInset, vInset, bkgRadius, bkgColor)
                 // InsetDrawable sets padding to container view; remove padding to prevent text from bing clipped
                 appearanceView.padding = 0
@@ -600,7 +513,7 @@ abstract class KeyView(
                 setupPressHighlight(
                     insetRadiusDrawable(
                         hInset, vInset, bkgRadius,
-                        if (rippled) Color.WHITE else theme.keyPressHighlightColor
+                        theme.keyPressHighlightColor
                     ),
                     insetRadiusDrawable(hInset, vInset, bkgRadius, theme.keyPressHighlightColor)
                 )
@@ -624,23 +537,19 @@ abstract class KeyView(
      * Update theme without rebuilding view
      */
     open fun updateTheme(newTheme: Theme) {
-        val previouslyOccluded = shouldOccludeWaterRipple()
         theme = newTheme
 
         if (def.transparentBackground) {
             // 换主题不能把占位键的"看不见"弄丢：见 init 里的同一分支。
             appearanceView.background = null
             appearanceView.foreground = null
-            waterRippleFillColor = null
         } else if (usesSpecialBackground()) {
             appearanceView.background = null
             appearanceView.foreground = null
-            waterRippleFillColor = null
         } else if (hasKeyBorder) {
             applyStandardBackground(newTheme)
         } else {
             appearanceView.background = null
-            waterRippleFillColor = null
             setupPressHighlight()
         }
         if (isStickyActiveAppearance) applyStickyAwareBackground()
@@ -650,7 +559,6 @@ abstract class KeyView(
         if (w > 0 && h > 0) {
             onSizeChanged(w, h, w, h)
         }
-        notifyWaterRippleOcclusionChanged(previouslyOccluded)
     }
 }
 

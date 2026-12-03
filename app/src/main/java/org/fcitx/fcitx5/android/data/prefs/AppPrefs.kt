@@ -244,7 +244,13 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val spaceKeyLongPressBehavior = enumList(
             R.string.space_long_press_behavior,
             "space_long_press_behavior",
-            SpaceLongPressBehavior.None
+            SpaceLongPressBehavior.None,
+            // 已删除的取值：老用户偏好里可能还存着这些名字，解码时回退为「无」避免崩溃
+            legacyValues = mapOf(
+                "Enumerate" to SpaceLongPressBehavior.None,
+                "ToggleActivate" to SpaceLongPressBehavior.None,
+                "LanguageSwitch" to SpaceLongPressBehavior.None
+            )
         )
         val spaceKeyLabelMode = enumList(
             R.string.space_key_label_mode,

@@ -294,17 +294,12 @@ object ThemeRandomizer {
             dividerColor = websiteColor(WebsiteThemeColorKeys.PANEL_CANDIDATE_DIVIDER),
             clipboardEntryColor = websiteColor(WebsiteThemeColorKeys.PANEL_TOOLBAR_PRESSED),
             genericActiveBackgroundColor = websiteColor(WebsiteThemeColorKeys.PANEL_TOOLBAR_ACTIVED),
-            genericActiveForegroundColor = websiteColor(WebsiteThemeColorKeys.PANEL_TOOLBAR_TEXT),
-            waterRippleColor = withAlpha(
-                websiteColor(WebsiteThemeColorKeys.ACCENT_KEY_PRESSED),
-                WATER_RIPPLE_ALPHA
-            )
+            genericActiveForegroundColor = websiteColor(WebsiteThemeColorKeys.PANEL_TOOLBAR_TEXT)
         )
     }
 
     private const val LIGHT_KEY_PRESS_ALPHA = 0x1f
     private const val DARK_KEY_PRESS_ALPHA = 0x33
-    private const val WATER_RIPPLE_ALPHA = 0x80
 
     private fun opaqueArgb(hex: String): Int {
         val rgb = ThemeAestheticScore.hexToRgb(hex)

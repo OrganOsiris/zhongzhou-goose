@@ -190,7 +190,6 @@
     <string name="notification_permission_title">Keine Erlaubnis für Benachrichtigungen</string>
     <string name="space_long_press_behavior">Verhalten bei langem Tastendruck auf die Space-Taste</string>
     <string name="space_behavior_none">Nichts</string>
-    <string name="space_behavior_activate">Zwischen aktuellem und erstem Rime-Schema wechseln</string>
     <string name="space_key_label_mode">Beschriftung der Leertaste</string>
     <string name="space_key_label_mode_default">Standard</string>
     <string name="space_key_label_mode_compact_when_submode">Kompakt bei aktivem Untermodus</string>
@@ -636,7 +635,6 @@
     <string name="key_border">Tastenrahmen aktivieren</string>
     <string name="key_border_stroke">Rahmenkontur für Tasten aktivieren</string>
     <string name="special_key_oval_shape">Aktionstasten im Gboard-Stil verwenden</string>
-    <string name="key_ripple_effect">Wasserwelleneffekt für Tasten aktivieren</string>
     <string name="keyboard_bottom_padding">Unterer Tastaturabstand</string>
     <string name="keyboard_side_padding">Seitlicher Tastaturabstand</string>
     <string name="physical_keyboard_horizontal_candidate_bar">Horizontale Kandidatenleiste bei Hardwaretastatur verwenden</string>
@@ -677,7 +675,6 @@
     <string name="rotate">Drehen</string>
     <string name="share">Teilen</string>
     <string name="show_candidates_window">Kandidatenfenster anzeigen</string>
-    <string name="space_behavior_enumerate">Aktivierte Rime-Schemata durchlaufen</string>
     <string name="space_behavior_picker">Rime-Schemenmenü anzeigen</string>
     <string name="space_behavior_input_method_picker">Dialog zur Eingabemethodenauswahl anzeigen</string>
     <string name="space_behavior_voice_input">Zur Spracheingabe wechseln</string>

@@ -169,7 +169,6 @@
     <string name="random_theme_copy">複製為自訂主題</string>
     <string name="random_theme_generate">重新隨機</string>
     <string name="random_theme_toast">隨機主題：%1$d/100（對比度 %2$d，色相 %3$d，飽和度 %4$d，明度 %5$d）</string>
-    <string name="key_ripple_effect">啟用按鍵水波紋特效</string>
     <string name="move_main_text_for_alt_label">副標籤存在時移動主字符</string>
     <string name="key_border">啟用按鍵邊框</string>
     <string name="brightness">亮度</string>
@@ -238,7 +237,6 @@
     <string name="theme_color_candidate_comment">候選註解</string>
     <string name="theme_color_key_press_highlight">按鍵按下高亮</string>
     <string name="theme_color_key_shadow">按鍵陰影</string>
-    <string name="theme_color_water_ripple">水波紋效果</string>
     <string name="theme_color_popup_background">彈出背景</string>
     <string name="theme_color_popup_text">彈出文字</string>
     <string name="theme_color_space_bar">空格鍵</string>
@@ -324,8 +322,6 @@
     <string name="space_long_press_behavior">空格鍵長按行為</string>
     <string name="space_behavior_none">無</string>
     <string name="space_behavior_repeat">重複輸入空格（按住連續輸入）</string>
-    <string name="space_behavior_enumerate">輪換目前啟用的 Rime 方案</string>
-    <string name="space_behavior_activate">在目前啟用的 Rime 方案與第一個方案間切換</string>
     <string name="space_behavior_picker">顯示 Rime 方案選單</string>
     <string name="space_behavior_input_method_picker">顯示選擇輸入法對話框</string>
     <string name="space_behavior_voice_input">切換到語音輸入</string>

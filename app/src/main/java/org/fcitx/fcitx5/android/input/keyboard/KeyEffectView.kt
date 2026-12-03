@@ -1,7 +1,7 @@
 /*
  * 「指尖生花」按键特效绘制层。
  *
- * 一个覆盖整个键盘的透明 View，挂在 BaseKeyboard 上（与 KeyboardWaterRippleView 同级）。
+ * 一个覆盖整个键盘的透明 View，挂在 BaseKeyboard 上。
  * 每次按键向它投递一个 KeyHit，它在 onDraw 里按当前样式绘制粒子，
  * 用 Choreographer 逐帧刷新，粒子寿命结束后自动停止调度。
  *

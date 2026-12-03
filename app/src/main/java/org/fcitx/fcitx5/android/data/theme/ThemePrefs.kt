@@ -45,31 +45,6 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
 
     val specialKeyOvalShape = switch(R.string.special_key_oval_shape, "special_key_oval_shape", true)
 
-    enum class KeyRippleMode(override val stringRes: Int) : ManagedPreferenceEnum {
-        None(R.string.none),
-        Spread(R.string.key_ripple_spread),
-        KeyOnly(R.string.key_ripple_key_only)
-    }
-
-    val keyRippleMode = enumList(R.string.key_ripple_mode, "key_ripple_mode", KeyRippleMode.None)
-
-    init {
-        val legacyKey = "key_ripple_effect"
-        if (sharedPreferences.contains(legacyKey)) {
-            sharedPreferences.edit {
-                if (!sharedPreferences.contains(keyRippleMode.key)) {
-                    val enabled = try {
-                        sharedPreferences.getBoolean(legacyKey, false)
-                    } catch (_: ClassCastException) {
-                        false
-                    }
-                    putString(keyRippleMode.key, if (enabled) KeyRippleMode.Spread.name else KeyRippleMode.None.name)
-                }
-                remove(legacyKey)
-            }
-        }
-    }
-
     val wideKeyFaceIcons = switch(
         R.string.wide_key_face_icons, "wide_key_face_icons", false,
         summary = R.string.wide_key_face_icons_summary
@@ -122,7 +97,8 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
     val keyEffectCustomColor = string(
         R.string.key_effect_custom_color,
         "key_effect_custom_color",
-        "#FF9AD8FF",
+        // 默认留空：由键盘在每次重建时随机挑一个稍低饱和、高亮度的色相
+        "",
         summary = R.string.key_effect_custom_color_summary,
         enableUiOn = { keyEffectCustomColorEnabled.getValue() }
     )

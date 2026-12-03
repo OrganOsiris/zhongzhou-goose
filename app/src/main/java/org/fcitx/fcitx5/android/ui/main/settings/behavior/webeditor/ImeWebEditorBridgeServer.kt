@@ -765,9 +765,6 @@ object ImeWebEditorBridgeServer {
             put("clipboardEntryColor", JsonPrimitive(theme.clipboardEntryColor))
             put("genericActiveBackgroundColor", JsonPrimitive(theme.genericActiveBackgroundColor))
             put("genericActiveForegroundColor", JsonPrimitive(theme.genericActiveForegroundColor))
-            if (theme.waterRippleColor != null) {
-                put("waterRippleColor", JsonPrimitive(theme.waterRippleColor!!))
-            }
             if (background != null) {
                 put("backgroundImage", background)
             }

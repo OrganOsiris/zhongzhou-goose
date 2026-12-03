@@ -18,7 +18,6 @@ import androidx.recyclerview.widget.RecyclerView
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
-import org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode
 import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.shadowedKeyBackgroundDrawable
 import org.fcitx.fcitx5.android.input.popup.PopupActionListener
@@ -222,27 +221,14 @@ class SymbolPanelTabRadiusTest {
             val panel = panel(ctx)
             val expected = ctx.dp(9).toFloat()
 
-            withPref(prefs.keyRippleMode, KeyRippleMode.None) {
-                val press = tabBackground(panel, 1)
-                assertTrue("未选中标签应是按压高亮", press is StateListDrawable)
-                assertEquals(
-                    "按压高亮 radius 应与按键圆角一致",
-                    expected,
-                    press.cornerRadiusOrNull()!!,
-                    0.01f
-                )
-            }
-
-            for (mode in listOf(KeyRippleMode.KeyOnly, KeyRippleMode.Spread)) withPref(prefs.keyRippleMode, mode) {
-                val ripple = tabBackground(panel, 1)
-                assertTrue("开启涟漪后应是 RippleDrawable", ripple is RippleDrawable)
-                assertEquals(
-                    "涟漪 mask 的 radius 也应是按键圆角",
-                    expected,
-                    ripple.cornerRadiusOrNull()!!,
-                    0.01f
-                )
-            }
+            val press = tabBackground(panel, 1)
+            assertTrue("未选中标签应是按压高亮", press is StateListDrawable)
+            assertEquals(
+                "按压高亮 radius 应与按键圆角一致",
+                expected,
+                press.cornerRadiusOrNull()!!,
+                0.01f
+            )
           }
          }
         }

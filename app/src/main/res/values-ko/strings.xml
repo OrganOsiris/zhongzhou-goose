@@ -606,7 +606,6 @@
     <string name="key_radius">키 모서리 반경</string>
     <string name="preedit_radius">입력 영역 모서리 반경</string>
     <string name="toolbar_radius">툴바 상단 모서리 반경</string>
-    <string name="key_ripple_effect">키 물결 효과 활성화</string>
     <string name="key_vertical_margin">키 세로 여백</string>
     <string name="keyboard_bottom_padding">키보드 하단 여백</string>
     <string name="keyboard_side_padding">키보드 좌우 여백</string>
@@ -666,8 +665,6 @@
     <string name="show_lang_switch_key">언어 전환 키 표시</string>
     <string name="show_voice_input_button">음성 입력 버튼 표시</string>
     <string name="skip">건너뛰기</string>
-    <string name="space_behavior_activate">현재 Rime 스키마와 첫 번째 스키마 간 전환</string>
-    <string name="space_behavior_enumerate">활성화된 Rime 스키마 순환</string>
     <string name="space_behavior_none">없음</string>
     <string name="space_behavior_picker">Rime 스키마 메뉴 표시</string>
     <string name="space_behavior_input_method_picker">입력기 선택 대화상자 표시</string>

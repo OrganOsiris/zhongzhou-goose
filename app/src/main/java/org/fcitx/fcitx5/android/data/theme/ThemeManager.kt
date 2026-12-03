@@ -64,14 +64,10 @@ object ThemeManager {
         // 检查是否存在自定义映射配置
         val lightMapping = MonetThemePrefs.getMapping("MonetLight")
         val darkMapping = MonetThemePrefs.getMapping("MonetDark")
-        val lightWaterRippleResource = MonetThemePrefs.getWaterRippleResource("MonetLight")
-        val darkWaterRippleResource = MonetThemePrefs.getWaterRippleResource("MonetDark")
-        
         val lightTheme = if (lightMapping != null) {
             ThemeMonet.createFromMapping(
                 isDark = false,
-                mapping = lightMapping,
-                waterRippleResource = lightWaterRippleResource
+                mapping = lightMapping
             )
         } else {
             ThemeMonet.getLight()
@@ -80,8 +76,7 @@ object ThemeManager {
         val darkTheme = if (darkMapping != null) {
             ThemeMonet.createFromMapping(
                 isDark = true,
-                mapping = darkMapping,
-                waterRippleResource = darkWaterRippleResource
+                mapping = darkMapping
             )
         } else {
             ThemeMonet.getDark()
@@ -206,7 +201,7 @@ object ThemeManager {
             WebsiteThemeColorKeys.SPECIAL_KEY_BORDER_STROKE to color(theme.keyShadowColor),
             WebsiteThemeColorKeys.SPECIAL_KEY_TEXT to color(theme.altKeyTextColor),
             WebsiteThemeColorKeys.ACCENT_KEY_BACKGROUND to color(theme.accentKeyBackgroundColor),
-            WebsiteThemeColorKeys.ACCENT_KEY_PRESSED to color(theme.waterRippleColor ?: theme.accentKeyBackgroundColor),
+            WebsiteThemeColorKeys.ACCENT_KEY_PRESSED to color(theme.accentKeyBackgroundColor),
             WebsiteThemeColorKeys.ACCENT_KEY_BORDER_STROKE to color(theme.keyShadowColor),
             WebsiteThemeColorKeys.ACCENT_KEY_TEXT to color(theme.accentKeyTextColor),
             WebsiteThemeColorKeys.ALT_TEXT to color(theme.altKeyTextColor),

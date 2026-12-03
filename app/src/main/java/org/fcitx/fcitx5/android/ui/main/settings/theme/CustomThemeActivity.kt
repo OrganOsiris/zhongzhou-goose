@@ -158,7 +158,6 @@ class CustomThemeActivity : SettingsUiActivity() {
         ThemeColorEditItem(R.string.theme_color_accent_key_text, "Accent Key Text", R.string.theme_color_group_keys, { t: Theme.Custom -> t.accentKeyTextColor }, { t: Theme.Custom, c: Int -> t.copy(accentKeyTextColor = c) }),
         ThemeColorEditItem(R.string.theme_color_key_press_highlight, "Key Press Highlight", R.string.theme_color_group_keys, { t: Theme.Custom -> t.keyPressHighlightColor }, { t: Theme.Custom, c: Int -> t.copy(keyPressHighlightColor = c) }),
         ThemeColorEditItem(R.string.theme_color_key_shadow, "Key Shadow", R.string.theme_color_group_keys, { t: Theme.Custom -> t.keyShadowColor }, { t: Theme.Custom, c: Int -> t.copy(keyShadowColor = c) }),
-        ThemeColorEditItem(R.string.theme_color_water_ripple, ThemeColorEditItem.ID_WATER_RIPPLE, R.string.theme_color_group_keys, { t: Theme.Custom -> t.waterRippleColor ?: computeWaterRippleColor(t) }, { t: Theme.Custom, c: Int -> t.copy(waterRippleColor = c) }),
         ThemeColorEditItem(R.string.theme_color_space_bar, "Space Bar", R.string.theme_color_group_keys, { t: Theme.Custom -> t.spaceBarColor }, { t: Theme.Custom, c: Int -> t.copy(spaceBarColor = c) }),
         ThemeColorEditItem(R.string.theme_color_candidate_text, "Candidate Text", R.string.theme_color_group_candidates, { t: Theme.Custom -> t.candidateTextColor }, { t: Theme.Custom, c: Int -> t.copy(candidateTextColor = c) }),
         ThemeColorEditItem(R.string.theme_color_candidate_label, "Candidate Label", R.string.theme_color_group_candidates, { t: Theme.Custom -> t.candidateLabelColor }, { t: Theme.Custom, c: Int -> t.copy(candidateLabelColor = c) }),
@@ -182,15 +181,7 @@ class CustomThemeActivity : SettingsUiActivity() {
         registerForActivityResult(ThemeColorEditorActivity.Contract()) { result ->
             result ?: return@registerForActivityResult
             val item = colorEditItems.firstOrNull { it.id == result.fieldName } ?: return@registerForActivityResult
-            if (result.color == null) {
-                if (item.id == ThemeColorEditItem.ID_WATER_RIPPLE) {
-                    theme = theme.copy(waterRippleColor = null)
-                    colorPreviewDrawables[item.id]?.setColor(computeWaterRippleColor(theme))
-                    applyThemePreview(theme)
-                    refreshSaveButtonState()
-                }
-                return@registerForActivityResult
-            }
+            if (result.color == null) return@registerForActivityResult
             val originalTheme = theme
             val originalColor = item.getter(originalTheme)
             if (result.color == originalColor) return@registerForActivityResult
@@ -199,17 +190,6 @@ class CustomThemeActivity : SettingsUiActivity() {
             applyThemePreview(theme)
             refreshSaveButtonState()
         }
-
-    private fun computeWaterRippleColor(theme: Theme.Custom): Int {
-        val shadow = theme.keyShadowColor
-        val background = ColorUtils.setAlphaComponent(theme.keyboardColor, 255)
-        val contrast = ColorUtils.calculateContrast(shadow, background)
-        return if (contrast < 1.35) {
-            ColorUtils.blendARGB(shadow, theme.accentKeyBackgroundColor, 0.72f)
-        } else {
-            ColorUtils.blendARGB(shadow, theme.accentKeyBackgroundColor, 0.28f)
-        }
-    }
 
     /**
      * 颜色分组的小标题。
@@ -854,8 +834,7 @@ class CustomThemeActivity : SettingsUiActivity() {
                             ThemeColorEditorActivity.EditorInput(
                                 fieldName = item.id,
                                 titleRes = R.string.edit_color,
-                                initialColor = displayedColor,
-                                allowClear = item.id == ThemeColorEditItem.ID_WATER_RIPPLE
+                                initialColor = displayedColor
                             )
                         )
                         return@setOnClickListener
@@ -884,7 +863,6 @@ class CustomThemeActivity : SettingsUiActivity() {
                     val originalColor = displayedColor
                     val editor = createInlineColorEditor(
                         initialColor = originalColor,
-                        allowClear = item.id == ThemeColorEditItem.ID_WATER_RIPPLE,
                         onPreview = { c ->
                             val changed = c != originalColor
                             if (changed) {
@@ -907,13 +885,6 @@ class CustomThemeActivity : SettingsUiActivity() {
                                 applyThemePreview(theme)
                                 refreshSaveButtonState()
                             }
-                            inlinePreviewDirty = false
-                        },
-                        onClear = {
-                            theme = theme.copy(waterRippleColor = null)
-                            preview.setColor(computeWaterRippleColor(theme))
-                            applyThemePreview(theme)
-                            refreshSaveButtonState()
                             inlinePreviewDirty = false
                         },
                         onCancel = {
@@ -1633,7 +1604,7 @@ class CustomThemeActivity : SettingsUiActivity() {
  * [id] 与 [titleRes] **必须分开**（2026-09-28 解耦）：
  * 原先只有一个英文 `name`，它同时承担「显示给用户」和「逻辑标识」两个职责，
  * 于是没法本地化——一改显示文案就会破坏 `colorPreviewDrawables` 的 map 键、
- * `fieldName` 往返匹配和「水波纹可清除」的判断。
+ * `fieldName` 往返匹配。
  *
  * - [id]：稳定的内部标识，只用于 map 键、匹配和 Intent 往返，**不参与持久化**
  *   （主题以 JSON 存盘，字段名来自 `Theme.Custom` 的属性名，与此无关）。
@@ -1646,9 +1617,4 @@ data class ThemeColorEditItem(
     @StringRes val groupRes: Int,
     val getter: (Theme.Custom) -> Int,
     val setter: (Theme.Custom, Int) -> Theme.Custom
-) {
-    companion object {
-        /** 唯一允许「清除」（回落自动计算）的颜色项。 */
-        const val ID_WATER_RIPPLE = "Water Ripple"
-    }
-}
+)

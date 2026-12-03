@@ -98,12 +98,6 @@ class ThemeRandomizerTest {
             opaque(candidate, WebsiteThemeColorKeys.KEY_PRESSED) and 0x00ffffff,
             theme.keyPressHighlightColor and 0x00ffffff
         )
-        val ripple = theme.waterRippleColor ?: error("generated theme must provide a ripple color")
-        assertEquals(0x80, (ripple ushr 24) and 0xff)
-        assertEquals(
-            opaque(candidate, WebsiteThemeColorKeys.ACCENT_KEY_PRESSED) and 0x00ffffff,
-            ripple and 0x00ffffff
-        )
         assertEquals(theme, candidate.toCustomTheme("generated"))
     }
 

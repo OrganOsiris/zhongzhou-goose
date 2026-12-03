@@ -107,7 +107,6 @@ class KeyboardPreviewManager(
         val effectiveSubModeKey: String?,
         val themeName: String,
         val keyBorder: Boolean,
-        val keyRippleMode: ThemePrefs.KeyRippleMode,
         val layoutJson: String,
         /** 强制预览的排列形态；null 表示按键盘宽度自动判定。 */
         val forcedVariant: String?,
@@ -179,7 +178,6 @@ class KeyboardPreviewManager(
             effectiveSubModeKey = effectiveLayoutKey,
             themeName = theme.name,
             keyBorder = keyBorder,
-            keyRippleMode = ThemeManager.prefs.keyRippleMode.getValue(),
             layoutJson = tempJson.toString(),
             forcedVariant = forcedVariant?.name,
             composingPreview = composingPreview,
@@ -237,7 +235,7 @@ class KeyboardPreviewManager(
         val ui = FoxyTextEditingUi(
             context,
             theme,
-            ThemeManager.prefs.keyRippleMode.getValue() != ThemePrefs.KeyRippleMode.None,
+            false,
             ThemeManager.prefs.keyBorder.getValue(),
             context.dp(ThemeManager.prefs.textEditingButtonRadius.getValue().toFloat()),
             textEditing.cursorStepDp.getValue(),
@@ -278,7 +276,7 @@ class KeyboardPreviewManager(
         val ui = ConfiguredTextEditingUi(
             context,
             theme,
-            ThemeManager.prefs.keyRippleMode.getValue() != ThemePrefs.KeyRippleMode.None,
+            false,
             ThemeManager.prefs.keyBorder.getValue(),
             context.dp(ThemeManager.prefs.textEditingButtonRadius.getValue().toFloat()),
             layout,

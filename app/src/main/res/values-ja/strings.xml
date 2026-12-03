@@ -135,7 +135,6 @@
     <string name="reload_config">設定の再読み込み</string>
     <string name="input_method_options">インプットメソッドのオプション</string>
     <string name="theme">テーマ</string>
-    <string name="key_ripple_effect">キーの波紋効果を有効にする</string>
     <string name="key_border">キーの枠を有効にする</string>
     <string name="brightness">明るさ</string>
     <string name="key_radius">キーの角半径</string>
@@ -232,8 +231,6 @@
     <string name="allow_ime_in_password_fields_summary">パスワード欄でも Rime を使用します。パスワード欄への入力中は、単語学習、入力統計、音声入力が無効のままです。</string>
     <string name="space_long_press_behavior">スペースキー長押し時の動作</string>
     <string name="space_behavior_none">なし</string>
-    <string name="space_behavior_enumerate">有効な Rime スキーマを順に切り替える</string>
-    <string name="space_behavior_activate">現在の Rime スキーマと最初のスキーマを切り替える</string>
     <string name="space_behavior_picker">Rime スキーマメニューを表示</string>
     <string name="space_behavior_input_method_picker">入力方法の選択ダイアログを表示</string>
     <string name="space_behavior_voice_input">音声入力に切り替える</string>

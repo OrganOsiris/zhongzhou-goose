@@ -177,7 +177,6 @@
     <string name="random_theme_generate">Randomize</string>
     <string name="random_theme_toast">Random theme: %1$d/100 (contrast %2$d, hue %3$d, saturation %4$d, lightness %5$d)</string>
     <string name="toggle_day_night_theme">Day/Night Theme</string>
-    <string name="key_ripple_effect">Enable key ripple effect</string>
     <string name="key_effect_enable">Enable typing effects (Finger Flowers)</string>
     <string name="key_effect_style">Typing effect style</string>
     <string name="key_effect_speed">Effect speed</string>
@@ -211,9 +210,6 @@
     <string name="landed_direction_down">Down</string>
     <string name="landed_direction_left">Left</string>
     <string name="landed_direction_right">Right</string>
-    <string name="key_ripple_mode">Key ripple effect</string>
-    <string name="key_ripple_spread">Spreading ripple</string>
-    <string name="key_ripple_key_only">In-key ripple</string>
     <string name="move_main_text_for_alt_label">Move main key text for alternative labels</string>
     <string name="key_border">Enable key border</string>
     <string name="brightness">Brightness</string>
@@ -291,7 +287,6 @@
     <string name="theme_color_candidate_comment">Candidate comment</string>
     <string name="theme_color_key_press_highlight">Key press highlight</string>
     <string name="theme_color_key_shadow">Key shadow</string>
-    <string name="theme_color_water_ripple">Ripple effect</string>
     <string name="theme_color_popup_background">Popup background</string>
     <string name="theme_color_popup_text">Popup text</string>
     <string name="theme_color_space_bar">Space bar</string>
@@ -429,8 +424,6 @@
     <string name="space_long_press_behavior">Space key long press behavior</string>
     <string name="space_behavior_none">None</string>
     <string name="space_behavior_repeat">Repeat space (hold to type spaces)</string>
-    <string name="space_behavior_enumerate">Cycle through enabled Rime schemas</string>
-    <string name="space_behavior_activate">Toggle between the current and first enabled Rime schema</string>
     <string name="space_behavior_picker">Show Rime schema menu</string>
     <string name="space_behavior_input_method_picker">Show input method picker dialog</string>
     <string name="space_behavior_voice_input">Switch to voice input</string>

@@ -136,7 +136,6 @@
     <string name="reload_config">Перезагрузить конфигурацию</string>
     <string name="input_method_options">Параметры метода ввода</string>
     <string name="theme">Тема</string>
-    <string name="key_ripple_effect">Включить эффект пульсации клавиш</string>
     <string name="key_border">Включить границы клавиш</string>
     <string name="brightness">Яркость</string>
     <string name="key_radius">Радиус клавиш</string>
@@ -238,8 +237,6 @@
     <string name="allow_ime_in_password_fields_summary">Использовать Rime и в полях пароля. При вводе пароля обучение пользовательским словам, статистика ввода и голосовой ввод остаются отключёнными.</string>
     <string name="space_long_press_behavior">Поведение при длительном нажатии клавиши пробела</string>
     <string name="space_behavior_none">Нет</string>
-    <string name="space_behavior_enumerate">Переключаться между включёнными схемами Rime</string>
-    <string name="space_behavior_activate">Переключаться между текущей и первой схемой Rime</string>
     <string name="space_behavior_picker">Показать меню схем Rime</string>
     <string name="space_behavior_input_method_picker">Показать диалоговое окно выбора метода ввода</string>
     <string name="space_behavior_voice_input">Переключиться на голосовой ввод</string>

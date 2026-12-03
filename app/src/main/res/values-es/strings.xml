@@ -139,7 +139,6 @@
     <string name="table_from_zip">Desde ZIP...</string>
     <string name="table_select_files">Desde archivos separados...</string>
     <string name="space_behavior_none">Ninguno</string>
-    <string name="space_behavior_enumerate">Recorrer los esquemas Rime habilitados</string>
     <string name="delete_theme">Eliminar tema</string>
     <string name="delete_theme_msg">¿Realmente quiere eliminar el tema «%1$s»?</string>
     <string name="plugins">Complementos</string>
@@ -621,7 +620,6 @@
     <string name="key_radius">Radio de tecla</string>
     <string name="preedit_radius">Radio del área de entrada</string>
     <string name="toolbar_radius">Radio de las esquinas superiores de la barra de herramientas</string>
-    <string name="key_ripple_effect">Habilitar efecto ondulado de tecla</string>
     <string name="key_vertical_margin">Margen vertical de tecla</string>
     <string name="keyboard_bottom_padding">Relleno inferior del teclado</string>
     <string name="keyboard_long_press_delay">Retardo de pulsacion larga</string>
@@ -674,7 +672,6 @@
     <string name="share">Compartir</string>
     <string name="show_candidates_window">Mostrar ventana de candidatos</string>
     <string name="show_lang_switch_key">Mostrar tecla de cambio de idioma</string>
-    <string name="space_behavior_activate">Alternar entre el esquema Rime actual y el primero</string>
     <string name="space_behavior_picker">Mostrar el menú de esquemas Rime</string>
     <string name="space_behavior_input_method_picker">Mostrar el diálogo de selección del método de entrada</string>
     <string name="space_behavior_voice_input">Cambiar a entrada de voz</string>

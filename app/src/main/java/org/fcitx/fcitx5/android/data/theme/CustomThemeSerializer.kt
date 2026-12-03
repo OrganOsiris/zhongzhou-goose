@@ -30,8 +30,13 @@ object CustomThemeSerializer : JsonTransformingSerializer<Theme.Custom>(Theme.Cu
                 error("$version is not in known versions: $knownVersions")
             version
         } ?: FALLBACK_VERSION
-        return applyStrategy(version, element.jsonObject).removeVersion()
+        // 水波纹已移除：旧主题文件里的 waterRippleColor 字段要剥掉，
+        // 否则严格模式下的 Json（ignoreUnknownKeys=false）会因未知字段解析失败
+        return applyStrategy(version, element.jsonObject).removeVersion().stripRemovedFields()
     }
+
+    /** 丢弃已移除功能遗留的字段。 */
+    private fun JsonObject.stripRemovedFields() = JsonObject(this - "waterRippleColor")
 
     private fun JsonObject.addVersion() =
         JsonObject(this + (VERSION to JsonPrimitive(CURRENT_VERSION)))

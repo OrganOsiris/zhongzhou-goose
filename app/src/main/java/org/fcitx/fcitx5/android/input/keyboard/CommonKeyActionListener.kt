@@ -17,7 +17,6 @@ import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.daemon.FcitxDisconnectedException
 import org.fcitx.fcitx5.android.input.InputMenuRequestTracker
-import org.fcitx.fcitx5.android.input.action.LanguageSwitchAction
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateComponent
@@ -78,9 +77,6 @@ class CommonKeyActionListener :
     private var backspaceSwipeState = Stopped
 
     private var voiceHoldActive = false
-
-    // Store the prior non-first schema so toggling back from the first one restores it.
-    private var rimeSchemaToRestoreAfterFirst: Int? = null
 
     // there should be a new fcitx API for this
     /**
@@ -150,31 +146,6 @@ class CommonKeyActionListener :
         }.getOrDefault(emptyList())
         val currentSchema = ime.subMode.label.ifEmpty { ime.subMode.name }.trim()
         return entries to currentSchema
-    }
-
-    private suspend fun FcitxAPI.cycleRimeSchema() {
-        val (entries, currentSchema) = rimeSchemaEntries()
-        if (entries.isEmpty()) return
-        val currentIndex = entries.indexOfFirst { it.first == currentSchema }
-        val nextIndex = if (currentIndex < 0) 0 else (currentIndex + 1) % entries.size
-        if (nextIndex != currentIndex) activateAction(entries[nextIndex].second)
-    }
-
-    private suspend fun FcitxAPI.toggleRimeSchema() {
-        val (entries, currentSchema) = rimeSchemaEntries()
-        if (entries.size < 2) return
-        val currentIndex = entries.indexOfFirst { it.first == currentSchema }
-        val targetIndex = when {
-            currentIndex == 0 -> entries.indexOfFirst {
-                it.second == rimeSchemaToRestoreAfterFirst
-            }.takeIf { it > 0 } ?: 1
-            currentIndex > 0 -> {
-                rimeSchemaToRestoreAfterFirst = entries[currentIndex].second
-                0
-            }
-            else -> 0
-        }
-        if (targetIndex != currentIndex) activateAction(entries[targetIndex].second)
     }
 
     private fun switchToVoiceInput(): Boolean {
@@ -301,17 +272,6 @@ class CommonKeyActionListener :
                         // （见 BaseKeyboard.applySpaceRepeatBinding），这样重复节奏与抬手
                         // 停止都复用退格键连删那套已验证的机制。此处仅作占位，保持 when 穷尽。
                         SpaceLongPressBehavior.Repeat -> {}
-                        SpaceLongPressBehavior.Enumerate -> service.postFcitxJob {
-                            cycleRimeSchema()
-                        }
-                        SpaceLongPressBehavior.ToggleActivate -> service.postFcitxJob {
-                            toggleRimeSchema()
-                        }
-                        // 与「键盘编辑器 → 动作 → 应用动作 → 语言切换」走同一条路径：直接派发
-                        // 那个动作（宏的 MacroStep.AppAction 也经 executeButtonAction 到达这里），
-                        // 不复制它的实现。inputView 为空只可能发生在视图已销毁时，此时直接忽略。
-                        SpaceLongPressBehavior.LanguageSwitch ->
-                            service.inputView?.executeButtonAction(LanguageSwitchAction.id)
                         SpaceLongPressBehavior.ShowPicker -> showRimeSchemaMenu()
                         SpaceLongPressBehavior.ShowInputMethodPicker -> InputMethodUtil.showPicker()
                         SpaceLongPressBehavior.VoiceInput -> { switchToVoiceInput() }

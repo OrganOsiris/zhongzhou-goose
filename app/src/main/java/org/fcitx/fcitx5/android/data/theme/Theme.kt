@@ -69,7 +69,6 @@ sealed class Theme : Parcelable {
 
     abstract val keyPressHighlightColor: Int
     abstract val keyShadowColor: Int
-    open val waterRippleColor: Int? get() = null
 
     abstract val popupBackgroundColor: Int
     abstract val popupTextColor: Int
@@ -114,8 +113,7 @@ sealed class Theme : Parcelable {
         override val dividerColor: Int,
         override val clipboardEntryColor: Int,
         override val genericActiveBackgroundColor: Int,
-        override val genericActiveForegroundColor: Int,
-        override val waterRippleColor: Int? = null
+        override val genericActiveForegroundColor: Int
     ) : Theme() {
         @Parcelize
         @Serializable
@@ -271,8 +269,7 @@ sealed class Theme : Parcelable {
         override val dividerColor: Int,
         override val clipboardEntryColor: Int,
         override val genericActiveBackgroundColor: Int,
-        override val genericActiveForegroundColor: Int,
-        override val waterRippleColor: Int? = null
+        override val genericActiveForegroundColor: Int
     ) : Theme() {
 
         // an alias to use 0xAARRGGBB color literal in code
@@ -300,8 +297,7 @@ sealed class Theme : Parcelable {
             dividerColor: Number,
             clipboardEntryColor: Number,
             genericActiveBackgroundColor: Number,
-            genericActiveForegroundColor: Number,
-            waterRippleColor: Number? = null
+            genericActiveForegroundColor: Number
         ) : this(
             name,
             isDark,
@@ -325,8 +321,7 @@ sealed class Theme : Parcelable {
             dividerColor.toInt(),
             clipboardEntryColor.toInt(),
             genericActiveBackgroundColor.toInt(),
-            genericActiveForegroundColor.toInt(),
-            waterRippleColor?.toInt()
+            genericActiveForegroundColor.toInt()
         )
 
         fun deriveCustomNoBackground(name: String) = Custom(
@@ -353,8 +348,7 @@ sealed class Theme : Parcelable {
             dividerColor,
             clipboardEntryColor,
             genericActiveBackgroundColor,
-            genericActiveForegroundColor,
-            waterRippleColor
+            genericActiveForegroundColor
         )
 
         fun deriveCustomBackground(
@@ -396,8 +390,7 @@ sealed class Theme : Parcelable {
             dividerColor,
             clipboardEntryColor,
             genericActiveBackgroundColor,
-            genericActiveForegroundColor,
-            waterRippleColor
+            genericActiveForegroundColor
         )
     }
 
@@ -425,8 +418,7 @@ sealed class Theme : Parcelable {
         override val dividerColor: Int,
         override val clipboardEntryColor: Int,
         override val genericActiveBackgroundColor: Int,
-        override val genericActiveForegroundColor: Int,
-        override val waterRippleColor: Int? = null
+        override val genericActiveForegroundColor: Int
     ) : Theme() {
         constructor(
             isDark: Boolean,
@@ -455,7 +447,6 @@ sealed class Theme : Parcelable {
             accentKeyTextColor = onPrimary,
             keyPressHighlightColor = onSurface.alpha(if (isDark) 0.2f else 0.12f),
             keyShadowColor = 0x000000,
-            waterRippleColor = null,
             popupBackgroundColor = surfaceContainer,
             popupTextColor = onSurface,
             spaceBarColor = surfaceBright,
@@ -484,7 +475,6 @@ sealed class Theme : Parcelable {
             accentKeyTextColor = accentKeyTextColor,
             keyPressHighlightColor = keyPressHighlightColor,
             keyShadowColor = keyShadowColor,
-            waterRippleColor = waterRippleColor,
             popupBackgroundColor = popupBackgroundColor,
             popupTextColor = popupTextColor,
             spaceBarColor = spaceBarColor,
