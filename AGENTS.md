@@ -133,3 +133,5 @@ git pull --rebase origin fx-rime-only
 跨机同步曾把 `gradle/wrapper` 下的文件变成 42 字节文本或 0 字节，提交前确认 Wrapper 完好（`gradle-wrapper.jar` 约 43 KB）。具体机器上的构建环境差异记录在 `.workbuddy/memory/`，不入库。
 
 本私人仓只保留本地打包所需的源码；依赖已删性能工具的上游 CI workflow 已全部移除，仅留 `codespaces.yml` 与 `material-settings.yml`。不要在私人仓里恢复上游 CI 期待。
+
+推送认证：本机 `origin` 走 `ssh://git@ssh.github.com:443/OrganOsiris/zhongzhou-goose.git`，使用 `~/.ssh/id_ed25519_zgoose`（已登记为仓库**可写** Deploy key），命令需带 `GIT_SSH_COMMAND='ssh -i ~/.ssh/id_ed25519_zgoose -o IdentitiesOnly=yes'`。换电脑时把该机器的公钥加为仓库 Deploy key，或改用 HTTPS + Personal Access Token；本机代理会拦截 `github.com` 的 HTTPS 推送（CONNECT 502），所以只能用 SSH 443。
