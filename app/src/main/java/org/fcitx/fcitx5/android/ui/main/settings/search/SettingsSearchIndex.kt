@@ -16,6 +16,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.FontsetEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.PopupEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
+import org.fcitx.fcitx5.android.ui.main.settings.companion.CompanionThemeListActivity
 import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeListActivity
 import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 
@@ -477,6 +478,11 @@ object SettingsSearchIndex {
             R.string.icon_theme, P_ANDROID,
             listOf("icon", "tubiao", "图标", "图标包"),
             activityClass = IconThemeListActivity::class.java
+        ),
+        SettingsSearchEntry(
+            R.string.companion_theme, P_ANDROID,
+            listOf("companion", "huoban", "伙伴", "宠物", "pet", "wave", "波浪", "伙伴栏"),
+            activityClass = CompanionThemeListActivity::class.java
         ),
         SettingsSearchEntry(
             R.string.key_radius, P_THEME,

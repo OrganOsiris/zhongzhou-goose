@@ -363,6 +363,29 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         }
 
         /**
+         * 伙伴栏总开关。
+         *
+         * 打开后键盘底部会**新增**一条专属区域画伙伴（波浪 + 帧动画），
+         * 键盘整体按伙伴栏高度长高，按键大小不变——伙伴不再盖在按键上。
+         */
+        val companionBarEnabled = switch(
+            R.string.companion_bar_enabled,
+            "companion_bar_enabled",
+            false,
+            R.string.companion_bar_enabled_summary
+        )
+
+        /**
+         * 当前启用的伙伴主题（磁盘目录名）。
+         *
+         * 空串表示使用内置波浪；主题的其余参数（栏高、颜色、帧率……）
+         * 全部由导入的主题文件决定，见 [org.fcitx.fcitx5.android.data.companion.CompanionTheme]。
+         */
+        val companionThemeName = ManagedPreference.PString(
+            sharedPreferences, "companion_theme_name", ""
+        ).apply { register() }
+
+        /**
          * 工具栏（Kawaii Bar）自身尺寸百分比：栏高、图标、栏内按钮与文字标签一起缩放。
          *
          * 工具栏高度长期写死 40dp，用户无法让它更高更醒目，这个百分比就是把高度交出去。

@@ -1354,4 +1354,19 @@
     <string name="rime_engine_version_value">librime 版本：%1$s</string>
     <string name="rime_engine_api_size_value">RimeApi 数据大小：%1$d 字节</string>
     <string name="rime_engine_capabilities_value">检测到的能力：%1$s</string>
+    <!-- 伙伴栏与伙伴主题 -->
+    <string name="companion_bar_enabled">伙伴栏</string>
+    <string name="companion_bar_enabled_summary">在按键下方新增一条专属伙伴栏：键盘整体加高，按键大小不变</string>
+    <string name="companion_theme">伙伴主题</string>
+    <string name="companion_theme_summary">导入伙伴主题文件，决定伙伴栏里画什么</string>
+    <string name="companion_theme_import_json">导入 JSON（不含素材）</string>
+    <string name="companion_theme_import_zip">导入 ZIP（含素材）</string>
+    <string name="companion_theme_imported">已导入：%1$s</string>
+    <string name="companion_theme_import_failed">导入失败：%1$s</string>
+    <string name="companion_theme_builtin">内置波浪</string>
+    <string name="companion_theme_in_use">使用中</string>
+    <string name="companion_theme_delete_confirm">删除伙伴主题「%1$s」？</string>
+    <string name="companion_theme_deleted">已删除</string>
+    <string name="companion_theme_empty">还没有导入伙伴主题</string>
+    <string name="companion_theme_format_hint">ZIP 结构：theme.json + 素材图片；theme.json 里用 overlay.type 声明 wave / sprite / wave_sprite</string>
 </resources>

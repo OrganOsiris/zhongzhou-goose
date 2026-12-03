@@ -393,6 +393,7 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
             GROUP_LAYOUT to setOf(
                 "keyboard_height_percent", "keyboard_side_padding",
                 "keyboard_bottom_padding", "expand_keypress_area",
+                "companion_bar_enabled",
             ),
             GROUP_BEHAVIOR to setOf(
                 "popup_on_key_press", "keyboard_long_press_delay",

@@ -122,6 +122,11 @@
             android:exported="false"
             android:label="@string/icon_theme" />
         <activity
+            android:name=".ui.main.settings.companion.CompanionThemeListActivity"
+            android:configChanges="orientation|screenSize"
+            android:exported="false"
+            android:label="@string/companion_theme" />
+        <activity
             android:name=".ui.main.settings.icon.IconThemeEditorActivity"
             android:configChanges="orientation|screenSize"
             android:exported="false"
