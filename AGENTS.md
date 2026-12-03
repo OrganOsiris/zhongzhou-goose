@@ -78,7 +78,7 @@ SDK 按锁校验生成 `native/rime-sdk/`，首次准备后才离线，不改生
 | UI／IME／协程／输入行为 | 目标测试 + Debug；行为或视觉变化加设备验证 |
 | 候选分发／字体排版 | `CandidateBroadcastTest`、`CandidateRenderingStateTest`；前端设备门禁 `tools/test-direct-rime-frontend.sh` |
 | JS 宿主 API | 相关 JVM 测试 + Debug + 真实 bundled 脚本契约测试 |
-| 性能采样工具 | `python3 -m unittest discover -s tools/input-perf -p 'test_*.py' -v`；触摸探针改动另编译 AndroidTest |
+| 性能采样工具 | 本私人仓已移除 `tools/*-perf` 与相关 CI workflow；需要性能对照时回上游仓库或单独恢复工具目录 |
 | JNI／native | 原生契约测试、出包、APK 白名单与链接审计 |
 | Gradle／AGP／Kotlin／KSP／构建约定升级 | 全量 `./gradlew --no-daemon -p build-logic :convention:test`，并用 `python3 tools/check-junit-results.py build-logic/convention/build/test-results/test/` 核对；应用 JVM、Debug、四 ABI Release、签名与 APK 门禁；有授权时补设备与远端 CI |
 | SDK 锁／下载器 | `./gradlew --no-daemon -p build-logic :convention:test --tests RimeSdkArchiveTest`；升级另核四 ABI 和设备 |
@@ -131,3 +131,5 @@ git pull --rebase origin fx-rime-only
 收尾必须提交并推送：**只 `git add` 明确列出的文件**（禁止 `git add -A` 全量暂存），提交信息用 `类型(范围): 中文说明`，然后 `git push origin fx-rime-only`。推送、发布、强推都需要用户明确授权；强推只能用 `--force-with-lease`。
 
 跨机同步曾把 `gradle/wrapper` 下的文件变成 42 字节文本或 0 字节，提交前确认 Wrapper 完好（`gradle-wrapper.jar` 约 43 KB）。具体机器上的构建环境差异记录在 `.workbuddy/memory/`，不入库。
+
+本私人仓只保留本地打包所需的源码；依赖已删性能工具的上游 CI workflow 已全部移除，仅留 `codespaces.yml` 与 `material-settings.yml`。不要在私人仓里恢复上游 CI 期待。
