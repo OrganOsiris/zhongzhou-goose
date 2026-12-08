@@ -109,7 +109,8 @@ abstract class BaseKeyboard(
     protected var theme: Theme,
     private val layoutProvider: (LayoutVariant) -> List<List<KeyDef>>,
     private val auxBarConfigProvider: () -> AuxBarConfig? = { null },
-    private val auxBarKeysProvider: () -> List<KeyDef> = { emptyList() }
+    private val auxBarKeysProvider: () -> List<KeyDef> = { emptyList() },
+    private val themeKeyGroup: String = "text"
 ) : ConstraintLayout(context) {
     private val previewMacroInput = MacroInputController { Timber.w(it, "Macro key cleanup failed") }
     private var observedStickyModifierController: StickyModifierController? = null
@@ -174,6 +175,16 @@ abstract class BaseKeyboard(
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
+        val keys = (if (::keyRows.isInitialized) keyRows else emptyList()).asSequence().flatMap { it.children }.filterIsInstance<KeyView>().toList()
+        val inputView = getService()?.inputView
+        val cornerScale = (inputView?.keyboardCornerScale ?: 1f) *
+            if (layoutVariant.isSplit) 1f - splitGapPercent() else 1f
+        keys.forEach { it.updateCornerScale(cornerScale) }
+        val hints = keys.asSequence().flatMap { it.visibleDirectionalHints() }.toList()
+        val size = if (keys.any { it.hasPatchHintArea }) {
+            hints.map { it.fittingHintSizePx() }.filter { it > 0f }.minOrNull()
+        } else null
+        hints.forEach { it.sharedHintSizePx = size }
         captureStatisticsLayout()
     }
 
@@ -812,8 +823,15 @@ abstract class BaseKeyboard(
         ) {
             cachedRows.containers
         } else {
-            val built = effectiveRows.map { row ->
-                val keyViews = row.map(::createKeyView).apply {
+            val built = effectiveRows.mapIndexed { rowIndex, row ->
+                val keyViews = row.mapIndexed { index, def ->
+                    val originalSize = rows[rowIndex].size
+                    val duplicated = row.size > originalSize
+                    val sourceIndex = if (duplicated && index > originalSize / 2) index - 1 else index
+                    createKeyView(def).apply {
+                        themeKeyAddress = "$themeKeyGroup/${rowIndex + 1}/${sourceIndex + 1}"
+                    }
+                }.apply {
                     // Batch apply fontset mappings for all key labels.
                     forEach(::applyConfiguredFonts)
                 }
@@ -879,8 +897,9 @@ abstract class BaseKeyboard(
             scrollableRv.adapter = scrollableAdapter
             val keyAdapter = AuxBarKeyAdapter(
                 vertical = isVertical,
-                keyViewFactory = { def ->
+                keyViewFactory = { def, index ->
                     createKeyView(def, registerComposeAware = false).also { keyView ->
+                        keyView.themeKeyAddress = "$themeKeyGroup/aux/${index + 1}"
                         applyConfiguredFonts(keyView)
                         // 辅助栏按键与主键盘按键共用同一套按键特效触发逻辑
                         keyView.onKeyEffectRequest = { view, _, _ -> requestKeyEffect(view) }
@@ -1142,8 +1161,8 @@ abstract class BaseKeyboard(
         val visibleCustomKeys = customKeys.take(keyRows.size)
         val keyAdapter = auxBarKeyAdapter
         if (visibleCustomKeys.isNotEmpty() && keyAdapter != null) {
-            for (key in visibleCustomKeys) {
-                val item = keyAdapter.createItemView(container, key)
+            for ((index, key) in visibleCustomKeys.withIndex()) {
+                val item = keyAdapter.createItemView(container, key, index)
                 container.addView(item)
                 auxBarScrollableItemViews.add(item)
                 auxBarScrollableItemRowHeights.add(key.rowHeightPercent?.takeIf { it in 1f..100f })
@@ -1172,7 +1191,7 @@ abstract class BaseKeyboard(
         auxBarCustomRowHeights = visible.map { it.rowHeightPercent?.takeIf { p -> p in 1f..100f } }
         if (auxBarLastKeyDef !== last || holder.childCount == 0) {
             clearAuxBarKeyViews(holder)
-            val item = keyAdapter.createItemView(holder, last)
+            val item = keyAdapter.createItemView(holder, last, visible.lastIndex)
             val keyView = item.tag as? KeyView
             if (keyView != null && last.composeOverride != null) {
                 gestureBaselines[keyView]?.let { baseline ->
@@ -2452,6 +2471,7 @@ abstract class BaseKeyboard(
             else -> oldLayoutParams
         }
         val newView = createKeyView(def, registerComposeAware = false, appearanceOverride = appearance)
+        newView.themeKeyAddress = oldView.themeKeyAddress
         applyConfiguredFonts(newView)
         newView.layoutMarginLeft = oldView.layoutMarginLeft
         newView.layoutMarginRight = oldView.layoutMarginRight
@@ -3081,7 +3101,10 @@ abstract class BaseKeyboard(
                         if (popupOnKeyPress) {
                             when (event.type) {
                                 GestureType.Down -> onPopupAction(
-                                    PopupAction.PreviewAction(currentView.id, it.content, currentView.bounds)
+                                    PopupAction.PreviewAction(
+                                        currentView.id, it.content, currentView.bounds,
+                                        currentView.keyFaceHorizontalInset, currentView.keyFaceVerticalInset
+                                    )
                                 )
                                 GestureType.Move -> {
                                     val triggered = shouldTriggerSymbolBySwipe(currentView, event.totalY)
@@ -3106,7 +3129,10 @@ abstract class BaseKeyboard(
                         if (popupOnKeyPress) {
                             when (event.type) {
                                 GestureType.Down -> onPopupAction(
-                                    PopupAction.PreviewAction(currentView.id, it.content, currentView.bounds)
+                                    PopupAction.PreviewAction(
+                                        currentView.id, it.content, currentView.bounds,
+                                        currentView.keyFaceHorizontalInset, currentView.keyFaceVerticalInset
+                                    )
                                 )
                                 GestureType.Up -> {
                                     onPopupAction(PopupAction.DismissAction(currentView.id))
@@ -4493,7 +4519,7 @@ class AuxBarAdapter(
  */
 class AuxBarKeyAdapter(
     private val vertical: Boolean,
-    private val keyViewFactory: (KeyDef) -> KeyView
+    private val keyViewFactory: (KeyDef, Int) -> KeyView
 ) : RecyclerView.Adapter<AuxBarKeyAdapter.ViewHolder>() {
 
     private var keys = listOf<KeyDef>()
@@ -4566,7 +4592,7 @@ class AuxBarKeyAdapter(
                 holder.itemView.layoutParams = lp
             }
         }
-        holder.bind(key, signature)
+        holder.bind(key, signature, position)
     }
 
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
@@ -4591,13 +4617,14 @@ class AuxBarKeyAdapter(
 
     inner class ViewHolder(private val container: FrameLayout) : RecyclerView.ViewHolder(container) {
         private var boundSignature: String? = null
+        private var boundPosition = RecyclerView.NO_POSITION
         private var keyView: KeyView? = null
 
-        fun bind(key: KeyDef, signature: String) {
+        fun bind(key: KeyDef, signature: String, position: Int) {
             var current = keyView
-            if (current == null || boundSignature != signature) {
+            if (current == null || boundSignature != signature || boundPosition != position) {
                 container.removeAllViews()
-                current = keyViewFactory(key).also { created ->
+                current = keyViewFactory(key, position).also { created ->
                     created.setOnTouchListener { v, event ->
                         when (event.actionMasked) {
                             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
@@ -4620,6 +4647,7 @@ class AuxBarKeyAdapter(
                 }
                 keyView = current
                 boundSignature = signature
+                boundPosition = position
             }
             if (vertical) {
                 current.layoutParams = (current.layoutParams ?: ViewGroup.LayoutParams(
@@ -4644,14 +4672,14 @@ class AuxBarKeyAdapter(
      * 纵向（Left/Right）无 tabs 时的自定义按键：直接建一个 KeyView，
      * 由调用方按均分高度排布（跟有 tabs 的纵向 item 一样，高度由调用方分配）。
      */
-    fun createItemView(parent: ViewGroup, key: KeyDef): View {
+    fun createItemView(parent: ViewGroup, key: KeyDef, position: Int): View {
         val container = FrameLayout(parent.context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        val keyView = keyViewFactory(key).also { created ->
+        val keyView = keyViewFactory(key, position).also { created ->
             created.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {

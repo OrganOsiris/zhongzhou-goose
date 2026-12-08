@@ -606,7 +606,6 @@
     <string name="theme_share_active">現在の有効テーマを共有</string>
     <string name="theme_import_qr_scan">QRスキャンでテーマをインポート</string>
     <string name="theme_import_qr_image">QR画像からテーマをインポート</string>
-    <string name="theme_share_has_background_zip_tip">このテーマには背景画像リソースが含まれます。既存のテーマエクスポートZIP形式で共有します。</string>
     <string name="theme_share_zip_title">テーマパッケージを共有</string>
     <string name="theme_share_qr_title">テーマQR画像を共有</string>
     <string name="theme_import_overwrite_title">テーマは既に存在します</string>

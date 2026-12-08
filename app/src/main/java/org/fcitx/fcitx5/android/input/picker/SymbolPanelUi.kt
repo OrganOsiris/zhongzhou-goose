@@ -35,6 +35,8 @@ import androidx.core.os.ConfigurationCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import org.fcitx.fcitx5.android.data.theme.ThemeSurface
+import org.fcitx.fcitx5.android.data.theme.surfaceDrawable
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
 import org.fcitx.fcitx5.android.core.KeySym
@@ -268,8 +270,14 @@ class SymbolPanelUi(
             val boundItems = items
             when (val item = boundItems[position]) {
                 is GridItem.Header -> (holder as HeaderHolder).label.text = item.text
-                is GridItem.Symbol -> (holder as GridHolder).bind(item.raw, popups) {
-                    if (items === boundItems) pick(item.raw)
+                is GridItem.Symbol -> {
+                    val layout = gridRecycler.layoutManager as GridLayoutManager
+                    val lookup = layout.spanSizeLookup
+                    val row = lookup.getSpanGroupIndex(position, layout.spanCount) + 1
+                    val column = lookup.getSpanIndex(position, layout.spanCount) + 1
+                    (holder as GridHolder).bind(item.raw, popups, "symbol/$row/$column") {
+                        if (items === boundItems) pick(item.raw)
+                    }
                 }
             }
         }
@@ -280,7 +288,8 @@ class SymbolPanelUi(
     private inner class GridHolder(private val keyView: TextKeyView) :
         RecyclerView.ViewHolder(keyView) {
 
-        fun bind(raw: String, popups: Boolean, pick: () -> Unit) {
+        fun bind(raw: String, popups: Boolean, surfaceAddress: String, pick: () -> Unit) {
+            keyView.themeKeyAddress = surfaceAddress
             val text = policy.transform(raw)
             keyView.mainText.text = text
             keyView.mainText.setTextSize(TypedValue.COMPLEX_UNIT_SP, gridFontSize)
@@ -460,18 +469,10 @@ class SymbolPanelUi(
      * 的内边距，于是标签在「选中 / 未选中」之间切换时格子宽度会变（选中后变窄、文字被挤出
      * 高亮），包一层后格子尺寸只由 [SidebarHolder] 创建时设的内边距决定，切换状态不再抖动。
      */
-    internal fun tabFill(active: Boolean): Drawable {
-        val fill = when {
-            active -> tabKeyBackground(theme.accentKeyBackgroundColor)
-            else -> StateListDrawable().apply {
-                addState(
-                    intArrayOf(android.R.attr.state_pressed),
-                    tabHighlightMask(theme.keyPressHighlightColor)
-                )
-            }
-        }
-        return NoBackgroundPaddingDrawable(fill)
-    }
+    internal fun tabFill(active: Boolean): Drawable = NoBackgroundPaddingDrawable(
+        theme.surfaceDrawable(if (active) ThemeSurface.SYMBOL_HIGHLIGHT else ThemeSurface.SYMBOL)
+            ?: if (active) tabKeyBackground(theme.accentKeyBackgroundColor) else keyPressBackground()
+    )
 
     /** 按压高亮前景：本地精简版不提供水波纹，始终用按键遮罩的 StateList。 */
     private fun keyPressBackground(): Drawable = StateListDrawable().apply {
@@ -632,7 +633,7 @@ class SymbolPanelUi(
         val variant = if (selected) Variant.Accent else Variant.Alternative
         val border = if (selected) KeyDef.Appearance.Border.On else KeyDef.Appearance.Border.Default
         val update: () -> Unit = {
-            val text = IconThemeManager.resolveIcon(iconSlot)?.takeUnless {
+            val text = IconThemeManager.resolveIconText(iconSlot)?.takeUnless {
                 ButtonIconFile.isFileIcon(it) || it.removePrefix("\uFEFF").trimStart().startsWith("<")
             }
             val key: KeyView = if (!text.isNullOrEmpty()) {
@@ -656,6 +657,7 @@ class SymbolPanelUi(
                     border = border
                 ), iconSlot = iconSlot)
             }
+            if (iconSlot == "keys.backspace") key.themeKeyAddress = "symbol/backspace"
             key.bindUtilityAction(descriptionRes, action, repeat, selected)
             container.removeAllViews()
             container.addView(key, FrameLayout.LayoutParams(

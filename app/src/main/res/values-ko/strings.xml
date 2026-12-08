@@ -434,7 +434,6 @@
     <string name="theme_share_active">현재 활성 테마 공유</string>
     <string name="theme_import_qr_scan">QR 스캔으로 테마 가져오기</string>
     <string name="theme_import_qr_image">QR 이미지에서 테마 가져오기</string>
-    <string name="theme_share_has_background_zip_tip">이 테마에는 배경 이미지 리소스가 포함되어 있습니다. 기존 테마 ZIP 내보내기 형식으로 공유됩니다.</string>
     <string name="theme_share_zip_title">테마 패키지 공유</string>
     <string name="theme_share_qr_title">테마 QR 이미지 공유</string>
     <string name="theme_import_overwrite_title">테마가 이미 존재합니다</string>

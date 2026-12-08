@@ -55,6 +55,8 @@ sealed class Theme : Parcelable {
 
     abstract val keyBackgroundColor: Int
     abstract val keyTextColor: Int
+    open val keyAltTextColor: Int? get() = null
+    open val keyIconColor: Int? get() = null
 
     //  Color of candidate text
     abstract val candidateTextColor: Int
@@ -63,9 +65,16 @@ sealed class Theme : Parcelable {
 
     abstract val altKeyBackgroundColor: Int
     abstract val altKeyTextColor: Int
+    open val altKeyIconColor: Int? get() = null
+
+    open val backspaceKeyTextColor: Int? get() = null
+    open val backspaceKeyIconColor: Int? get() = null
+    val resolvedBackspaceKeyTextColor: Int get() = backspaceKeyTextColor ?: altKeyTextColor
+    val resolvedBackspaceKeyIconColor: Int get() = backspaceKeyIconColor ?: resolvedAltKeyIconColor
 
     abstract val accentKeyBackgroundColor: Int
     abstract val accentKeyTextColor: Int
+    open val accentKeyIconColor: Int? get() = null
 
     abstract val keyPressHighlightColor: Int
     abstract val keyShadowColor: Int
@@ -74,11 +83,23 @@ sealed class Theme : Parcelable {
     abstract val popupTextColor: Int
 
     abstract val spaceBarColor: Int
+    open val spaceKeyTextColor: Int? get() = null
+    open val spaceKeyIconColor: Int? get() = null
     abstract val dividerColor: Int
     abstract val clipboardEntryColor: Int
 
     abstract val genericActiveBackgroundColor: Int
     abstract val genericActiveForegroundColor: Int
+
+    // 保留字段兼容性：本地已移除水波纹视觉，但主题序列化/导入仍引用该字段
+    open val waterRippleColor: Int? get() = null
+
+    val resolvedKeyAltTextColor: Int get() = keyAltTextColor ?: altKeyTextColor
+    val resolvedKeyIconColor: Int get() = keyIconColor ?: keyTextColor
+    val resolvedAltKeyIconColor: Int get() = altKeyIconColor ?: altKeyTextColor
+    val resolvedAccentKeyIconColor: Int get() = accentKeyIconColor ?: accentKeyTextColor
+    val resolvedSpaceKeyTextColor: Int get() = spaceKeyTextColor ?: keyTextColor
+    val resolvedSpaceKeyIconColor: Int get() = spaceKeyIconColor ?: resolvedKeyIconColor
 
     open fun backgroundDrawable(keyBorder: Boolean = false): Drawable {
         return ColorDrawable(if (keyBorder) backgroundColor else keyboardColor)
@@ -92,7 +113,7 @@ sealed class Theme : Parcelable {
         /**
          * absolute paths of cropped and src png files
          */
-        val backgroundImage: CustomBackground?,
+        val backgroundImage: CustomBackground? = null,
         override val backgroundColor: Int,
         override val barColor: Int,
         override val keyboardColor: Int,
@@ -113,7 +134,26 @@ sealed class Theme : Parcelable {
         override val dividerColor: Int,
         override val clipboardEntryColor: Int,
         override val genericActiveBackgroundColor: Int,
-        override val genericActiveForegroundColor: Int
+        override val genericActiveForegroundColor: Int,
+        override val waterRippleColor: Int? = null,
+        val surfaceImages: Map<ThemeSurface, String> = emptyMap(),
+        val candidateBarUsesNinePatch: Boolean = true,
+        val floatingCandidatesUseNinePatch: Boolean = true,
+        val keySurfaceImages: Map<String, KeySurfaceImages> = emptyMap(),
+        override val keyAltTextColor: Int? = null,
+        override val keyIconColor: Int? = null,
+        override val altKeyIconColor: Int? = null,
+        override val accentKeyIconColor: Int? = null,
+        override val spaceKeyTextColor: Int? = null,
+        override val spaceKeyIconColor: Int? = null,
+        override val backspaceKeyTextColor: Int? = null,
+        override val backspaceKeyIconColor: Int? = null,
+        val standaloneBarBackground: Boolean = false,
+        val barUsesSurfaceImage: Boolean = true,
+        val boundKeyboardLayout: String? = null,
+        val boundSoundSet: String? = null,
+        val boundIconTheme: String? = null,
+        val boundFontSet: String? = null,
     ) : Theme() {
         @Parcelize
         @Serializable
@@ -269,7 +309,14 @@ sealed class Theme : Parcelable {
         override val dividerColor: Int,
         override val clipboardEntryColor: Int,
         override val genericActiveBackgroundColor: Int,
-        override val genericActiveForegroundColor: Int
+        override val genericActiveForegroundColor: Int,
+        override val waterRippleColor: Int? = null,
+        override val keyAltTextColor: Int? = null,
+        override val keyIconColor: Int? = null,
+        override val altKeyIconColor: Int? = null,
+        override val accentKeyIconColor: Int? = null,
+        override val spaceKeyTextColor: Int? = null,
+        override val spaceKeyIconColor: Int? = null
     ) : Theme() {
 
         // an alias to use 0xAARRGGBB color literal in code
@@ -297,7 +344,14 @@ sealed class Theme : Parcelable {
             dividerColor: Number,
             clipboardEntryColor: Number,
             genericActiveBackgroundColor: Number,
-            genericActiveForegroundColor: Number
+            genericActiveForegroundColor: Number,
+            waterRippleColor: Number? = null,
+            keyAltTextColor: Number? = null,
+            keyIconColor: Number? = null,
+            altKeyIconColor: Number? = null,
+            accentKeyIconColor: Number? = null,
+            spaceKeyTextColor: Number? = null,
+            spaceKeyIconColor: Number? = null
         ) : this(
             name,
             isDark,
@@ -321,7 +375,14 @@ sealed class Theme : Parcelable {
             dividerColor.toInt(),
             clipboardEntryColor.toInt(),
             genericActiveBackgroundColor.toInt(),
-            genericActiveForegroundColor.toInt()
+            genericActiveForegroundColor.toInt(),
+            waterRippleColor?.toInt(),
+            keyAltTextColor?.toInt(),
+            keyIconColor?.toInt(),
+            altKeyIconColor?.toInt(),
+            accentKeyIconColor?.toInt(),
+            spaceKeyTextColor?.toInt(),
+            spaceKeyIconColor?.toInt()
         )
 
         fun deriveCustomNoBackground(name: String) = Custom(
@@ -348,7 +409,16 @@ sealed class Theme : Parcelable {
             dividerColor,
             clipboardEntryColor,
             genericActiveBackgroundColor,
-            genericActiveForegroundColor
+            genericActiveForegroundColor,
+            waterRippleColor,
+            keyAltTextColor = keyAltTextColor,
+            keyIconColor = keyIconColor,
+            altKeyIconColor = altKeyIconColor,
+            accentKeyIconColor = accentKeyIconColor,
+            spaceKeyTextColor = spaceKeyTextColor,
+            spaceKeyIconColor = spaceKeyIconColor,
+            backspaceKeyTextColor = backspaceKeyTextColor,
+            backspaceKeyIconColor = backspaceKeyIconColor
         )
 
         fun deriveCustomBackground(
@@ -390,7 +460,16 @@ sealed class Theme : Parcelable {
             dividerColor,
             clipboardEntryColor,
             genericActiveBackgroundColor,
-            genericActiveForegroundColor
+            genericActiveForegroundColor,
+            waterRippleColor,
+            keyAltTextColor = keyAltTextColor,
+            keyIconColor = keyIconColor,
+            altKeyIconColor = altKeyIconColor,
+            accentKeyIconColor = accentKeyIconColor,
+            spaceKeyTextColor = spaceKeyTextColor,
+            spaceKeyIconColor = spaceKeyIconColor,
+            backspaceKeyTextColor = backspaceKeyTextColor,
+            backspaceKeyIconColor = backspaceKeyIconColor
         )
     }
 
@@ -418,7 +497,14 @@ sealed class Theme : Parcelable {
         override val dividerColor: Int,
         override val clipboardEntryColor: Int,
         override val genericActiveBackgroundColor: Int,
-        override val genericActiveForegroundColor: Int
+        override val genericActiveForegroundColor: Int,
+        override val waterRippleColor: Int? = null,
+        override val keyAltTextColor: Int? = null,
+        override val keyIconColor: Int? = null,
+        override val altKeyIconColor: Int? = null,
+        override val accentKeyIconColor: Int? = null,
+        override val spaceKeyTextColor: Int? = null,
+        override val spaceKeyIconColor: Int? = null
     ) : Theme() {
         constructor(
             isDark: Boolean,
@@ -481,7 +567,15 @@ sealed class Theme : Parcelable {
             dividerColor = dividerColor,
             clipboardEntryColor = clipboardEntryColor,
             genericActiveBackgroundColor = genericActiveBackgroundColor,
-            genericActiveForegroundColor = genericActiveForegroundColor
+            genericActiveForegroundColor = genericActiveForegroundColor,
+            keyAltTextColor = keyAltTextColor,
+            keyIconColor = keyIconColor,
+            altKeyIconColor = altKeyIconColor,
+            accentKeyIconColor = accentKeyIconColor,
+            spaceKeyTextColor = spaceKeyTextColor,
+            spaceKeyIconColor = spaceKeyIconColor,
+            backspaceKeyTextColor = backspaceKeyTextColor,
+            backspaceKeyIconColor = backspaceKeyIconColor
         )
     }
 }

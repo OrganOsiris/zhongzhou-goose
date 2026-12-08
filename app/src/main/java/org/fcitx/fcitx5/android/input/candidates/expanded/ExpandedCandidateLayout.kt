@@ -49,7 +49,7 @@ import splitties.views.imageResource
 @SuppressLint("ViewConstructor")
 class ExpandedCandidateLayout(context: Context, private val theme: Theme) : ConstraintLayout(context) {
 
-    class Keyboard(context: Context, theme: Theme) : BaseKeyboard(context, theme, { Layout }, { null }) {
+    class Keyboard(context: Context, theme: Theme) : BaseKeyboard(context, theme, { Layout }, themeKeyGroup = "candidate-navigation") {
         override fun currentLayoutSignature(): String = "ExpandedCandidate"
 
         companion object {

@@ -28,6 +28,8 @@ import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.candidates.CustomTypefaceSpan
 import org.fcitx.fcitx5.android.input.font.FontProviders
+import org.fcitx.fcitx5.android.input.font.FontFaceSpans
+import org.fcitx.fcitx5.android.input.font.FontRole
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
 import org.fcitx.fcitx5.android.utils.pressHighlightDrawable
 import splitties.dimensions.dp
@@ -45,6 +47,7 @@ class CandidateItemUi(
     // Optional: external font for batch setting (avoids repeated FontProviders access)
     private val font: Typeface? = null,
     commentFont: Typeface? = null,
+    barStyle: Boolean = false,
 ) : Ui {
     private var cachedCommentFont: Typeface? = commentFont
 
@@ -81,7 +84,11 @@ class CandidateItemUi(
         applyConfiguredTypeface()
     }
 
-    private val normalBackground = pressHighlightDrawable(theme.keyPressHighlightColor)
+    private val surface = theme.candidateSurface(
+        ctx.dp(ThemeManager.prefs.candidateBarHighlightRadius.getValue().toFloat()),
+        !barStyle || (theme as? Theme.Custom)?.candidateBarUsesNinePatch != false
+    )
+    private val normalBackground = surface ?: pressHighlightDrawable(theme.keyPressHighlightColor)
 
     private val activeBackground: Drawable = GradientDrawable().apply {
         setColor(theme.genericActiveBackgroundColor)
@@ -112,6 +119,7 @@ class CandidateItemUi(
      * 在「挤一行」与「换行/滚动」之间抖动。
      */
     private val content = view(::CandidateOverflowViewport) {
+        background = if (surface == null) activeBackground else null
         add(text, lParams(wrapContent, matchParent) {
             gravity = gravityCenter
         })
@@ -251,10 +259,17 @@ class CandidateItemUi(
     fun refreshConfiguredFont(fontOverride: Typeface? = font) {
         applyConfiguredTypeface(fontOverride)
         applyConfiguredTextSize()
-        val commentTypeface = cachedCommentFont ?: FontProviders.resolveCommentTypeface(text.typeface)
-        val signature = commentTypeface to FontProviders.commentFontSizePx(ctx)
-        if (signature != renderedCommentSignature) {
-            renderCandidate()
+        refreshCommentFont()
+        FontFaceSpans.apply(text, FontRole.Candidate)
+    }
+
+    private fun refreshCommentFont() {
+        if (candidate.comment.isBlank()) return
+        val typeface = cachedCommentFont ?: FontProviders.resolveCommentTypeface(text.typeface)
+        val sizePx = FontProviders.commentFontSizePx(ctx)
+        val rendered = renderedCommentSignature
+        if (rendered?.first !== typeface || rendered?.second != sizePx) {
+            renderCandidate(typeface, sizePx)
         }
     }
 
@@ -275,7 +290,15 @@ class CandidateItemUi(
         refreshIndexBadgeColor()
         text.background = null
         // 高亮画在内层 [content] 上（紧贴文字），按压反馈仍铺满 [root] 整格。
-        content.background = if (this.active) activeBackground else null
+        if (surface != null) {
+            // PR71 点九图皮肤：高亮由 surface 图的 selected 状态提供
+            root.isSelected = active
+            content.background = null
+        } else {
+            // 本地定制：高亮画在内层 content（紧贴文字），按压反馈铺满 root 整格
+            content.background = if (this.active) activeBackground else null
+            activeBackground.alpha = 255
+        }
         root.background = normalBackground
     }
 
@@ -304,11 +327,12 @@ class CandidateItemUi(
         renderCandidate()
     }
 
-    private fun renderCandidate() {
+    private fun renderCandidate(
+        commentTypeface: Typeface = cachedCommentFont ?: FontProviders.resolveCommentTypeface(text.typeface),
+        commentSizePx: Int = FontProviders.commentFontSizePx(ctx),
+    ) {
         val fg = if (active) theme.genericActiveForegroundColor else theme.candidateTextColor
         val altFg = if (active) theme.genericActiveForegroundColor else theme.candidateCommentColor
-        val commentTypeface = cachedCommentFont ?: FontProviders.resolveCommentTypeface(text.typeface)
-        val commentSizePx = FontProviders.commentFontSizePx(ctx)
         renderedCommentSignature = commentTypeface to commentSizePx
         text.text = buildSpannedString {
             color(fg) {

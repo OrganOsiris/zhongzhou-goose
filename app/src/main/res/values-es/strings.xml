@@ -459,7 +459,6 @@
     <string name="theme_share_active">Compartir tema activo actual</string>
     <string name="theme_import_qr_scan">Importar tema escaneando QR</string>
     <string name="theme_import_qr_image">Importar tema desde imagen QR</string>
-    <string name="theme_share_has_background_zip_tip">Este tema incluye recursos de imagen de fondo. Se compartirá como paquete ZIP usando el formato de exportación existente.</string>
     <string name="theme_share_zip_title">Compartir paquete de tema</string>
     <string name="theme_share_qr_title">Compartir imagen QR del tema</string>
     <string name="theme_import_overwrite_title">El tema ya existe</string>
