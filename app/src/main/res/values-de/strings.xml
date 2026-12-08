@@ -191,8 +191,6 @@
     <string name="space_long_press_behavior">Verhalten bei langem Tastendruck auf die Space-Taste</string>
     <string name="space_behavior_none">Nichts</string>
     <string name="space_key_label_mode">Beschriftung der Leertaste</string>
-    <string name="space_key_label_mode_default">Standard</string>
-    <string name="space_key_label_mode_compact_when_submode">Kompakt bei aktivem Untermodus</string>
     <string name="space_key_label_mode_submode_only">Nur Untermodus</string>
     <string name="show_lang_switch_key">Sprachwechseltaste anzeigen</string>
     <string name="horizontal_candidate_style">Stil der horizonttalen Kandidaten</string>
@@ -271,7 +269,6 @@
     <string name="text_keyboard_layout_key_color_mode_custom">Benutzerdefinierte Farbe</string>
     <string name="text_keyboard_layout_key_color_mode_theme_key_pick">Themenfarbe verwenden</string>
     <string name="text_keyboard_layout_key_color_mode_theme_ref">%1$s</string>
-    <string name="text_keyboard_layout_key_color_mode_monet">Monet (%1$s)</string>
     <string name="text_keyboard_layout_key_color_mode_monet_pick">Monet-Dynamikfarbe</string>
     <string name="text_keyboard_layout_key_color_monet_unavailable">Monet-Dynamikfarbe nicht verfügbar</string>
     <string name="text_keyboard_layout_layout_name">Layoutname</string>
@@ -528,7 +525,6 @@
 
     <!-- Monet Theme Editor -->
     <string name="monet_editor_select_color_resource">Farbressource auswählen</string>
-    <string name="monet_editor_select">Auswählen</string>
     <string name="monet_editor_color_mapping_title">Farbzuordnung</string>
     <string name="monet_editor_description">Ordnen Sie jede Themenfarbe einer Material You dynamischen Farbressource zu. Tippen Sie auf ✓, um zu speichern und anzuwenden; ohne ✓ werden Änderungen verworfen.</string>
     <string name="edit_monet_theme">Monet-Theme bearbeiten</string>

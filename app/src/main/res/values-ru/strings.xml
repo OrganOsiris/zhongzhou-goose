@@ -442,7 +442,6 @@
     <string name="text_keyboard_layout_key_color_mode_custom">Пользовательский цвет</string>
     <string name="text_keyboard_layout_key_color_mode_theme_key_pick">Использовать цвет темы</string>
     <string name="text_keyboard_layout_key_color_mode_theme_ref">%1$s</string>
-    <string name="text_keyboard_layout_key_color_mode_monet">Monet (%1$s)</string>
     <string name="text_keyboard_layout_key_color_mode_monet_pick">Динамический цвет Monet</string>
     <string name="text_keyboard_layout_key_color_monet_unavailable">Динамический цвет Monet недоступен</string>
     <string name="text_keyboard_layout_layout_name">Имя раскладки</string>
@@ -468,8 +467,6 @@
     <string name="text_keyboard_layout_key_label_minispace">␣</string>
     <string name="text_keyboard_layout_key_label_enter">Enter</string>
     <string name="space_key_label_mode">Стиль подписи клавиши пробела</string>
-    <string name="space_key_label_mode_default">По умолчанию</string>
-    <string name="space_key_label_mode_compact_when_submode">Компактно при активном подрежиме</string>
     <string name="space_key_label_mode_submode_only">Только подрежим</string>
     <string name="text_keyboard_layout_alphabet_key_main_required">Основной символ не должен быть пустым</string>
     <string name="text_keyboard_layout_alphabet_key_alt_required">Альтернативный символ не должен быть пустым</string>
@@ -670,7 +667,6 @@
 
     <!-- Monet Theme Editor -->
     <string name="monet_editor_select_color_resource">Выбрать ресурс цвета</string>
-    <string name="monet_editor_select">Выбрать</string>
     <string name="monet_editor_color_mapping_title">Сопоставление цветов</string>
     <string name="monet_editor_description">Сопоставьте каждый цвет темы с ресурсом динамического цвета Material You. Нажмите ✓, чтобы сохранить и применить; при выходе без этого изменения не сохраняются.</string>
     <string name="edit_monet_theme">Редактировать тему Monet</string>

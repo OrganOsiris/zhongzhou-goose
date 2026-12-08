@@ -218,7 +218,6 @@
     <string name="text_keyboard_layout_key_color_mode_custom">Color personalizado</string>
     <string name="text_keyboard_layout_key_color_mode_theme_key_pick">Usar color del tema</string>
     <string name="text_keyboard_layout_key_color_mode_theme_ref">%1$s</string>
-    <string name="text_keyboard_layout_key_color_mode_monet">Monet (%1$s)</string>
     <string name="text_keyboard_layout_key_color_mode_monet_pick">Color dinámico de Monet</string>
     <string name="text_keyboard_layout_key_color_monet_unavailable">Color dinámico de Monet no disponible</string>
     <string name="text_keyboard_layout_layout_name">Nombre de la distribución</string>
@@ -244,8 +243,6 @@
     <string name="text_keyboard_layout_key_label_minispace">␣</string>
     <string name="text_keyboard_layout_key_label_enter">Enter</string>
     <string name="space_key_label_mode">Estilo de etiqueta de la barra espaciadora</string>
-    <string name="space_key_label_mode_default">Predeterminado</string>
-    <string name="space_key_label_mode_compact_when_submode">Compacto cuando hay submodo activo</string>
     <string name="space_key_label_mode_submode_only">Solo submodo</string>
     <string name="text_keyboard_layout_alphabet_key_main_required">El carácter principal no debe estar vacío</string>
     <string name="text_keyboard_layout_alphabet_key_alt_required">El carácter alternativo no debe estar vacío</string>
@@ -473,7 +470,6 @@
 
     <!-- Monet Theme Editor -->
     <string name="monet_editor_select_color_resource">Seleccionar recurso de color</string>
-    <string name="monet_editor_select">Seleccionar</string>
     <string name="monet_editor_color_mapping_title">Mapeo de colores</string>
     <string name="monet_editor_description">Asocie cada color del tema a un recurso de color dinámico de Material You. Toque ✓ para guardar y aplicar; si sale sin hacerlo, los cambios se descartan.</string>
     <string name="edit_monet_theme">Editar tema Monet</string>

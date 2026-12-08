@@ -12,14 +12,17 @@ package org.fcitx.fcitx5.android.input.keyboard
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Shader
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.random.Random
@@ -47,7 +50,10 @@ private data class HitBatch(
     val particles: List<Particle>,
     val style: KeyEffectStyle,
     val bornAt: Long,
-    val durationMs: Long
+    val durationMs: Long,
+    /** 星轨的起点（上一次按键中心），其他样式不用 */
+    val originX: Float = 0f,
+    val originY: Float = 0f
 )
 
 /**
@@ -99,6 +105,10 @@ class KeyEffectView @JvmOverloads constructor(
     private var frameScheduled = false
     private var speedFactor = 1.0f
     private var density = 1.0f
+
+    /** 上一次按键中心，星轨的起点 */
+    private var lastHitX = Float.NaN
+    private var lastHitY = Float.NaN
 
     /** 当前生效样式，由外部（偏好设置）设置。 */
     var style: KeyEffectStyle = KeyEffectStyle.OFF
@@ -168,11 +178,21 @@ class KeyEffectView @JvmOverloads constructor(
             style
         }
         val now = SystemClock.uptimeMillis()
-        val life = (BASE_LIFE_MS / speedFactor).toLong()
+        // 星轨存活更久，给「延迟抵达 + 尾焰淡出」留出时间
+        val life = if (effective == KeyEffectStyle.METEOR) {
+            (METEOR_LIFE_MS / speedFactor).toLong()
+        } else {
+            (BASE_LIFE_MS / speedFactor).toLong()
+        }
         val particles = buildParticles(effective, centerX, centerY, keyWidth, keyHeight, now, life)
         if (particles.isEmpty()) return
-        batches.addLast(HitBatch(particles, effective, now, life))
+        // 第一次按键没有上一落点，起点就用自身，画不出轨迹
+        val originX = if (lastHitX.isNaN()) centerX else lastHitX
+        val originY = if (lastHitY.isNaN()) centerY else lastHitY
+        batches.addLast(HitBatch(particles, effective, now, life, originX, originY))
         if (batches.size > MAX_BATCHES) batches.removeFirst()
+        lastHitX = centerX
+        lastHitY = centerY
         scheduleFrame()
     }
 
@@ -347,6 +367,11 @@ class KeyEffectView @JvmOverloads constructor(
                 }
             }
 
+            KeyEffectStyle.METEOR -> {
+                // 星轨：单个粒子代表流星头，实际轨迹由 drawMeteor 按起点/终点绘制
+                listOf(p(cx, cy, 0f, 0f, scale * 0.16f))
+            }
+
             KeyEffectStyle.OFF, KeyEffectStyle.RANDOM -> emptyList()
         }
     }
@@ -387,6 +412,7 @@ class KeyEffectView @JvmOverloads constructor(
                 KeyEffectStyle.TWINKLE -> drawTwinkle(canvas, batch, t, alpha)
                 KeyEffectStyle.HEARTBEAT -> drawHearts(canvas, batch, t, alpha)
                 KeyEffectStyle.INK_WASH -> drawInk(canvas, batch, t, alpha)
+                KeyEffectStyle.METEOR -> drawMeteor(canvas, batch, t)
                 else -> drawParticles(canvas, batch, t, alpha)
             }
         }
@@ -507,6 +533,67 @@ class KeyEffectView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * 星轨：流星头从上一个按键位置延迟出发，用比手指慢的 smoothstep 追赶当前按键，
+     * 尾焰用「透明 → 亮色」的渐变模拟流星拖尾，抵达终点后整体淡出。
+     */
+    private fun drawMeteor(canvas: Canvas, batch: HitBatch, t: Float) {
+        val p = batch.particles.first()
+        val startX = batch.originX
+        val startY = batch.originY
+        val endX = p.x
+        val endY = p.y
+        val dx = endX - startX
+        val dy = endY - startY
+        val distance = hypot(dx, dy)
+        // 同一个键连按（或第一次按键）没有轨迹可画
+        if (distance < 1f) return
+
+        val elapsed = t * batch.durationMs
+        val travel = batch.durationMs * METEOR_TRAVEL_RATIO
+        val raw = ((elapsed - METEOR_DELAY_MS) / travel).coerceIn(0f, 1f)
+        // smoothstep：起步慢、靠站慢，整体比手指慢半拍，形成「追不上」的感觉
+        val eased = raw * raw * (3f - 2f * raw)
+        val headX = startX + dx * eased
+        val headY = startY + dy * eased
+
+        // 抵达终点后尾焰整体淡出
+        val fadeStart = METEOR_DELAY_MS + travel
+        val fade = if (elapsed <= fadeStart) {
+            1f
+        } else {
+            (1f - (elapsed - fadeStart) / (batch.durationMs - fadeStart)).coerceIn(0f, 1f)
+        }
+        if (fade <= 0f) return
+
+        val tailX = startX + dx * (eased - METEOR_TAIL_RATIO).coerceAtLeast(0f)
+        val tailY = startY + dy * (eased - METEOR_TAIL_RATIO).coerceAtLeast(0f)
+        if (hypot(headX - tailX, headY - tailY) < 1f) return
+
+        val baseAlpha = (255f * fade).toInt().coerceIn(0, 255)
+        val width = max(3f, p.size * 0.55f)
+        val color = p.color
+        val oldCap = strokePaint.strokeCap
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        strokePaint.strokeWidth = width
+        strokePaint.shader = LinearGradient(
+            tailX, tailY, headX, headY,
+            colorAlpha(color, 0),
+            colorAlpha(color, baseAlpha),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawLine(tailX, tailY, headX, headY, strokePaint)
+        strokePaint.shader = null
+        strokePaint.strokeCap = oldCap
+
+        paint.style = Paint.Style.FILL
+        // 外圈光晕 + 白色核心，像一颗流星头
+        paint.color = colorAlpha(color, (baseAlpha * 0.3f).toInt().coerceIn(0, 255))
+        canvas.drawCircle(headX, headY, width * 1.35f, paint)
+        paint.color = colorAlpha(Color.WHITE, (baseAlpha * 0.9f).toInt().coerceIn(0, 255))
+        canvas.drawCircle(headX, headY, width * 0.45f, paint)
+    }
+
     private fun Float.toDegrees(): Float = (this * 180f / PI_F)
 
     /** 落字分类：抄虎壳 LandedEffect.h 的 landedchar::classify。 */
@@ -554,6 +641,14 @@ class KeyEffectView @JvmOverloads constructor(
         private const val PI_F = 3.1415927f
         private const val BASE_LIFE_MS = 720L
         private const val MAX_BATCHES = 12
+        /** 星轨总寿命：延迟 + 追赶 + 尾焰淡出 */
+        private const val METEOR_LIFE_MS = 1000L
+        /** 星轨起步延迟，先停一下再出发 */
+        private const val METEOR_DELAY_MS = 80f
+        /** 追赶占总寿命的比例，数值越小追得越慢 */
+        private const val METEOR_TRAVEL_RATIO = 0.6f
+        /** 尾焰长度占整段轨迹的比例 */
+        private const val METEOR_TAIL_RATIO = 0.38f
         private const val LANDED_LIFE_MS = 1200L
         private const val MAX_LANDED_BATCHES = 8
     }

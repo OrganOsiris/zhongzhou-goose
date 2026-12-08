@@ -39,6 +39,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val firstRun = bool("first_run", true)
         val lastSymbolLayout = string("last_symbol_layout", PickerWindow.Key.Symbol.name)
         val lastPickerType = string("last_picker_type", PickerWindow.Key.Emoji.name)
+        val clipboardCategoryBarCollapsed = bool("clipboard_category_bar_collapsed", false)
         val verboseLog = bool("verbose_log", false)
         // librime reads its min_log_level once per process; see DirectRimeEngineLog.
         val rimeEngineLog = bool("rime_engine_log", false)
@@ -255,10 +256,26 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val spaceKeyLabelMode = enumList(
             R.string.space_key_label_mode,
             "space_key_label_mode",
-            SpaceKeyLabelMode.Default
+            SpaceKeyLabelMode.SubModeOnly,
+            // 偏好按枚举名持久化；删掉的旧选项要迁移，否则老用户配置解码会抛异常。
+            // 「默认」和「子模式激活时紧凑显示」都改为「显示方案名」。
+            legacyValues = mapOf(
+                "Default" to SpaceKeyLabelMode.SubModeOnly,
+                "CompactWhenSubMode" to SpaceKeyLabelMode.SubModeOnly
+            )
         )
         val spaceSwipeMoveCursor =
             switch(R.string.space_swipe_move_cursor, "space_swipe_move_cursor", true)
+        /**
+         * 空格滑动光标是否允许上下移动。默认开启（官方四向行为）；
+         * 关闭后只响应左右，纵向滑动不移动光标。
+         */
+        val spaceCursorFourDirection = switch(
+            R.string.space_cursor_four_direction,
+            "space_cursor_four_direction",
+            true,
+            enableUiOn = { spaceSwipeMoveCursor.getValue() }
+        )
         /**
          * 滑动空格键移动光标时，每移动一格光标所需滑动的距离（dp）。
          * 数值越小越灵敏；默认 16dp 与原先硬编码的 `spaceCursorSwipeThreshold` 一致。
@@ -395,9 +412,35 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             true  // Default enabled; may be adjusted based on device type on first install
         )
 
-        // Internal split keyboard settings (no UI, managed via calibration activity)
-        val splitKeyboardThreshold = ManagedPreference.PInt(sharedPreferences, "split_keyboard_threshold", 470).apply { register() }
-        val splitKeyboardGapPercent = ManagedPreference.PInt(sharedPreferences, "split_keyboard_gap_percent", 20).apply { register() }
+        // The shared values seed both orientations for older preferences and on first install.
+        val splitKeyboardThreshold = ManagedPreference.PInt(
+            sharedPreferences, "split_keyboard_threshold", SplitKeyboardStateManager.DEFAULT_THRESHOLD
+        ).apply { register() }
+        val splitKeyboardGapPercent = ManagedPreference.PInt(
+            sharedPreferences, "split_keyboard_gap_percent", SplitKeyboardStateManager.DEFAULT_GAP
+        ).apply { register() }
+
+        // Zero inherits the shared value until this orientation is calibrated.
+        val splitKeyboardThresholdPortrait = ManagedPreference.PInt(
+            sharedPreferences, "split_keyboard_threshold_portrait", 0
+        ).apply { register() }
+        val splitKeyboardThresholdLandscape = ManagedPreference.PInt(
+            sharedPreferences, "split_keyboard_threshold_landscape", 0
+        ).apply { register() }
+        val splitKeyboardGapPercentPortrait = ManagedPreference.PInt(
+            sharedPreferences, "split_keyboard_gap_percent_portrait", 0
+        ).apply { register() }
+        val splitKeyboardGapPercentLandscape = ManagedPreference.PInt(
+            sharedPreferences, "split_keyboard_gap_percent_landscape", 0
+        ).apply { register() }
+        val splitKeyboardCalibrationPrefs = listOf(
+            splitKeyboardThreshold,
+            splitKeyboardGapPercent,
+            splitKeyboardThresholdPortrait,
+            splitKeyboardThresholdLandscape,
+            splitKeyboardGapPercentPortrait,
+            splitKeyboardGapPercentLandscape
+        )
 
         // When enabled, use landscape layout parameters (height/padding/etc.) while split keyboard is active
         val splitKeyboardUseLandscapeLayout = switch(
@@ -625,6 +668,61 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val windowRadius =
             int(R.string.candidates_window_radius, "candidates_window_radius", 0, 0, 48, "dp")
 
+        // 候选窗口动效：展开时的柔性形变 + 跟随光标时的平滑位移（默认开启）
+        val candidateJellyEnabled = switch(
+            R.string.candidate_jelly_enabled,
+            "candidate_jelly_enabled",
+            true,
+            R.string.candidate_jelly_enabled_summary
+        )
+
+        // 位移时的果冻形变独立开关（默认关：打字过程中反复形变会显得吵）
+        val candidateJellyMoveEnabled = switch(
+            R.string.candidate_jelly_move_enabled,
+            "candidate_jelly_move_enabled",
+            false,
+            R.string.candidate_jelly_move_enabled_summary
+        ) { candidateJellyEnabled.getValue() }
+
+        val candidateJellyStrength = int(
+            R.string.candidate_jelly_strength,
+            "candidate_jelly_strength",
+            100,
+            10,
+            200,
+            "%",
+            10
+        ) { candidateJellyEnabled.getValue() }
+
+        val candidateJellyDuration = int(
+            R.string.candidate_jelly_duration,
+            "candidate_jelly_duration",
+            420,
+            150,
+            900,
+            "ms",
+            30
+        ) { candidateJellyEnabled.getValue() }
+
+        val candidateFollowAnimEnabled = switch(
+            R.string.candidate_follow_anim_enabled,
+            "candidate_follow_anim_enabled",
+            true,
+            R.string.candidate_follow_anim_enabled_summary
+        )
+
+        // 虎壳 20261207：70ms 在 60Hz 下只有四五帧偏顿，默认提到 120ms
+        // （配合 FrameTransition 的连续 ease-out 插值）
+        val candidateFollowAnimDuration = int(
+            R.string.candidate_follow_anim_duration,
+            "candidate_follow_anim_duration",
+            120,
+            30,
+            300,
+            "ms",
+            10
+        ) { candidateFollowAnimEnabled.getValue() }
+
         val candidateHighlightRadius =
             int(R.string.candidate_highlight_radius, "candidate_highlight_radius", 2, 0, 48, "dp")
 
@@ -726,6 +824,14 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val clipboardMaskSensitive = switch(
             R.string.clipboard_mask_sensitive, "clipboard_mask_sensitive", true
         ) { clipboardListening.getValue() }
+        val clipboardExtractUrl = switch(
+            R.string.clipboard_extract_url, "clipboard_extract_url", false,
+            R.string.clipboard_extract_summary
+        ) { clipboardListening.getValue() }
+        val clipboardExtractEmail = switch(
+            R.string.clipboard_extract_email, "clipboard_extract_email", false,
+            R.string.clipboard_extract_summary
+        ) { clipboardListening.getValue() }
     }
 
     inner class Symbols : ManagedPreferenceCategory(R.string.emoji_and_symbols, sharedPreferences) {
@@ -744,8 +850,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         /**
          * 符号 / 表情 / 颜文字面板的呈现风格，见 [SymbolPanelStyle]。
          *
-         * 默认 [SymbolPanelStyle.Sidebar]（左侧分组栏）：沿用既有外观，老用户升级后
-         * 第一眼不变；想换 Gboard 式底栏的用户自己到「便捷功能 → 表情和符号」切。
+         * 默认 [SymbolPanelStyle.Sidebar]（左侧分组栏），可在「便捷功能 → 表情和符号」切换。
          */
         val symbolPanelStyle = enumList(
             R.string.symbol_panel_style,

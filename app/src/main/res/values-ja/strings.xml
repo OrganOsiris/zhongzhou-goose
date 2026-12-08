@@ -362,7 +362,6 @@
     <string name="text_keyboard_layout_key_color_mode_custom">カスタム色</string>
     <string name="text_keyboard_layout_key_color_mode_theme_key_pick">テーマ色を使用</string>
     <string name="text_keyboard_layout_key_color_mode_theme_ref">%1$s</string>
-    <string name="text_keyboard_layout_key_color_mode_monet">Monet（%1$s）</string>
     <string name="text_keyboard_layout_key_color_mode_monet_pick">Monet の動的色</string>
     <string name="text_keyboard_layout_key_color_monet_unavailable">Monet の動的色は利用できません</string>
     <string name="text_keyboard_layout_layout_name">レイアウト名</string>
@@ -404,8 +403,6 @@
     <string name="text_keyboard_layout_key_label_minispace">␣</string>
     <string name="text_keyboard_layout_key_label_enter">Enter</string>
     <string name="space_key_label_mode">スペースキーのラベル表示</string>
-    <string name="space_key_label_mode_default">デフォルト</string>
-    <string name="space_key_label_mode_compact_when_submode">サブモード時にコンパクト表示</string>
     <string name="space_key_label_mode_submode_only">サブモードのみ</string>
     <string name="text_keyboard_layout_alphabet_key_main_required">メイン文字は空にできません</string>
     <string name="text_keyboard_layout_alphabet_key_alt_required">代替文字は空にできません</string>
@@ -621,7 +618,6 @@
 
     <!-- Monet Theme Editor -->
     <string name="monet_editor_select_color_resource">カラーリソースを選択</string>
-    <string name="monet_editor_select">選択</string>
     <string name="monet_editor_color_mapping_title">カラーマッピング</string>
     <string name="monet_editor_description">各テーマカラーを Material You ダイナミックカラーリソースにマッピングします。✓ をタップすると保存して適用します。そのまま戻ると変更は保存されません。</string>
     <string name="edit_monet_theme">Monet テーマを編集</string>

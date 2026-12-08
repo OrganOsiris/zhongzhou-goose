@@ -17,7 +17,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.color.MaterialColors
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
 import org.fcitx.fcitx5.android.input.voice.VoiceInputChoices
 import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 
@@ -25,7 +24,7 @@ internal object VoiceInputPickerDialog {
     fun build(context: Context, onSelected: (String) -> Unit): AlertDialog {
         val entries = VoiceInputChoices.list(context)
         val current = AppPrefs.getInstance().keyboard.preferredVoiceInput.getValue()
-        val themed = SettingsUiPreferences.themedContext(context, SettingsUiPreferences.read(context))
+        val themed = androidx.appcompat.view.ContextThemeWrapper(context, R.style.Theme_FcitxSettings_System)
         val builder = MaterialAlertDialogBuilder(themed)
         val choiceTint = AppCompatResources.getColorStateList(builder.context, R.color.voice_input_choice_tint)
         val labels = entries.map { it.label + "\n" + it.source }

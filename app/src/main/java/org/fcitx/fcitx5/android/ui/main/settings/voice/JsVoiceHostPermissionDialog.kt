@@ -5,14 +5,13 @@ import android.content.Context
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
 import org.fcitx.fcitx5.android.input.voice.js.JsApps
 import org.fcitx.fcitx5.android.input.voice.js.JsVoiceHostPermissions
 import org.fcitx.fcitx5.android.input.voice.js.JsVoiceProviders
 
 internal object JsVoiceHostPermissionDialog {
     fun build(context: Context, spec: JsVoiceProviders.Spec, onChanged: () -> Unit): AlertDialog {
-        val themed = SettingsUiPreferences.themedContext(context, SettingsUiPreferences.read(context))
+        val themed = androidx.appcompat.view.ContextThemeWrapper(context, R.style.Theme_FcitxSettings_System)
         val builder = MaterialAlertDialogBuilder(themed)
             .setTitle(R.string.js_voice_network_title)
             .setMessage(context.getString(

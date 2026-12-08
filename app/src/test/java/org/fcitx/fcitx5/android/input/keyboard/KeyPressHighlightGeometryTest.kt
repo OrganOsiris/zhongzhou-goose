@@ -47,7 +47,6 @@ class KeyPressHighlightGeometryTest {
     )
     private var previousBorder = true
     private var previousStroke = false
-    private var previousRipple = false
     private var previousOval = true
     private var previousHorizontalMargin = 2
     private var previousVerticalMargin = 3
@@ -57,14 +56,12 @@ class KeyPressHighlightGeometryTest {
     fun configureGeometry() {
         previousBorder = prefs.keyBorder.getValue()
         previousStroke = prefs.keyBorderStroke.getValue()
-        previousRipple = prefs.keyRippleEffect.getValue()
         previousOval = prefs.specialKeyOvalShape.getValue()
         previousHorizontalMargin = prefs.keyHorizontalMargin.getValue()
         previousVerticalMargin = prefs.keyVerticalMargin.getValue()
         previousRadius = prefs.keyRadius.getValue()
         prefs.keyBorder.setValue(true)
         prefs.keyBorderStroke.setValue(false)
-        prefs.keyRippleEffect.setValue(true)
         prefs.specialKeyOvalShape.setValue(true)
         prefs.keyHorizontalMargin.setValue(5)
         prefs.keyVerticalMargin.setValue(9)
@@ -75,7 +72,6 @@ class KeyPressHighlightGeometryTest {
     fun restorePreferences() {
         prefs.keyBorder.setValue(previousBorder)
         prefs.keyBorderStroke.setValue(previousStroke)
-        prefs.keyRippleEffect.setValue(previousRipple)
         prefs.specialKeyOvalShape.setValue(previousOval)
         prefs.keyHorizontalMargin.setValue(previousHorizontalMargin)
         prefs.keyVerticalMargin.setValue(previousVerticalMargin)
@@ -176,23 +172,17 @@ class KeyPressHighlightGeometryTest {
     @Test
     fun forcedBorderRetainsRoundedHighlightWithGlobalBordersOff() {
         prefs.keyBorder.setValue(false)
-        for (ripple in listOf(false, true)) {
-            prefs.keyRippleEffect.setValue(ripple)
-            assertMatchesKeycap(key(border = KeyDef.Appearance.Border.On))
-        }
+        assertMatchesKeycap(key(border = KeyDef.Appearance.Border.On))
     }
 
     @Test
     fun borderOffUsesRectangularHighlightWithGlobalBordersOn() {
         for (stroke in listOf(false, true)) {
             prefs.keyBorderStroke.setValue(stroke)
-            for (ripple in listOf(false, true)) {
-                prefs.keyRippleEffect.setValue(ripple)
-                val key = key(border = KeyDef.Appearance.Border.Off)
-                assertNull(key.face.background)
-                val expected = insetRadiusDrawable(5, 9, 0f).apply { setBounds(0, 0, 120, 72) }
-                assertSameContour("unbordered highlight must stay rectangular", expected, key.pressContour())
-            }
+            val key = key(border = KeyDef.Appearance.Border.Off)
+            assertNull(key.face.background)
+            val expected = insetRadiusDrawable(5, 9, 0f).apply { setBounds(0, 0, 120, 72) }
+            assertSameContour("unbordered highlight must stay rectangular", expected, key.pressContour())
         }
     }
 

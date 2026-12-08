@@ -8,7 +8,8 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceEnum
 
 enum class SpaceKeyLabelMode(override val stringRes: Int) : ManagedPreferenceEnum {
-    Default(R.string.space_key_label_mode_default),
-    CompactWhenSubMode(R.string.space_key_label_mode_compact_when_submode),
-    SubModeOnly(R.string.space_key_label_mode_submode_only);
+    /** 显示当前 Rime 方案名（ascii 态显示「英文模式」）。 */
+    SubModeOnly(R.string.space_key_label_mode_submode_only),
+    /** 空格键只显示 Rime 的 ascii_mode 开关状态：英文模式 / 中文模式。 */
+    AsciiMode(R.string.space_key_label_mode_ascii_mode);
 }

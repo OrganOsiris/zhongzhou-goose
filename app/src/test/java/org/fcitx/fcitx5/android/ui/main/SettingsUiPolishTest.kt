@@ -3,6 +3,7 @@ package org.fcitx.fcitx5.android.ui.main
 
 import android.app.Activity
 import android.content.Context
+import android.view.ContextThemeWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -16,7 +17,6 @@ import android.widget.LinearLayout
 import com.google.android.material.button.MaterialButton
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeMonet
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
@@ -53,10 +53,8 @@ class SettingsUiPolishTest {
     private val activities = mutableListOf<ActivityController<Activity>>()
     private fun host(dark: Boolean = false): Pair<Activity, Context> {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().also(activities::add).get()
-        val selection = SettingsUiPreferences.read(activity).copy(
-            mode = if (dark) SettingsUiPreferences.MODE_DARK else SettingsUiPreferences.MODE_LIGHT,
-            palette = SettingsUiPreferences.PALETTE_COMPAT, followKeyboardTheme = false)
-        return activity to SettingsUiPreferences.themedContext(activity, selection)
+        val theme = if (dark) R.style.Theme_FcitxSettings_System_Dark else R.style.Theme_FcitxSettings_System_Light
+        return activity to ContextThemeWrapper(activity, theme)
     }
     @After fun cleanUp() {
         activities.forEach { it.pause().stop().destroy() }

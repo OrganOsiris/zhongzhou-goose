@@ -22,8 +22,8 @@ object Versions {
 
     // 本地方案已合入的上游官方基线，下次追更时以此 commit 为 diff 起点。
     // 官方仓库：https://github.com/SandyYuR/Zhongzhou-Goose（分支 Zhongzhou-Goose）
-    const val upstreamBaselineCommit = "9433f87ef7c11445afed844c919e3505d3cff704"
-    const val upstreamBaselineLabel = "官方 #67 (2026-12-01)"
+    const val upstreamBaselineCommit = "5914302f3a32929cf5ebd91bf52a80a09d05d965"
+    const val upstreamBaselineLabel = "官方 nightly-920 (2026-12-05)"
 
     val supportedABIs = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
     const val fallbackABI = "arm64-v8a"

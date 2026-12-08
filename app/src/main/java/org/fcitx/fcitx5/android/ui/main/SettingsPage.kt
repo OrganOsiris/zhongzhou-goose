@@ -32,8 +32,6 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.SymbolSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextEditingSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
-import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiAppearanceFragment
-import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiMotionFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeFragment
 import org.fcitx.fcitx5.android.utils.AppUtil
 import org.fcitx.fcitx5.android.utils.lazyRoute
@@ -47,7 +45,6 @@ internal fun Fragment.withSettingsPage(content: View): View {
     if (parentFragment !is NavHostFragment) return content
 
     val page = SettingsPageBinding.inflate(layoutInflater)
-    applySettingsPageMotion()
     val home = this is MainFragment
     val title = settingsPageTitle()
     page.collapsingToolbar.isTitleEnabled = home
@@ -108,8 +105,6 @@ private fun Fragment.settingsPageTitle(): String {
     }
     return getString(when (this) {
         is ThemeFragment -> R.string.theme
-        is SettingsUiAppearanceFragment -> R.string.settings_ui_appearance
-        is SettingsUiMotionFragment -> R.string.settings_ui_motion_title
         is KeyboardSettingsFragment -> R.string.virtual_keyboard
         is CandidatesSettingsFragment -> R.string.candidates_window
         is ClipboardSettingsFragment -> R.string.clipboard

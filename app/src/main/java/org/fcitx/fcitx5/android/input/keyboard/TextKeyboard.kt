@@ -1941,20 +1941,20 @@ class TextKeyboard private constructor(
         ) {
             context.getString(R.string.direct_rime_ascii_mode)
         } else ime.subMode.run { name.ifEmpty { label.ifEmpty { "" } } }
-        fun combinedLabel(name: String) = when {
-            subModeText.isEmpty() -> name
-            directRime -> context.getString(R.string.direct_rime_space_label, name, subModeText)
-            else -> "$name ($subModeText)"
-        }
         val newText = when (spaceKeyLabelMode.getValue()) {
-            SpaceKeyLabelMode.Default -> combinedLabel(ime.displayName)
-            SpaceKeyLabelMode.CompactWhenSubMode -> {
-                val imeText = if (subModeText.isNotEmpty()) ime.label.ifEmpty { ime.displayName } else ime.displayName
-                val combined = combinedLabel(imeText)
-                if (subModeText.isNotEmpty() && combined.length > 10) subModeText else combined
-            }
             SpaceKeyLabelMode.SubModeOnly -> {
                 if (subModeText.isNotEmpty()) subModeText else ime.displayName
+            }
+            SpaceKeyLabelMode.AsciiMode -> {
+                // 只显示 Rime 的 ascii_mode 开关状态（与语言键图标、工具栏切换按钮同源）。
+                // 非 Rime 输入法没有 ascii_mode 概念，回退到输入法名，避免出现误导性的「中文模式」。
+                if (directRime) {
+                    context.getString(
+                        if (ime.subMode.name == DirectRimeInputMethodEntryCache.LATIN_MODE_NAME)
+                            R.string.direct_rime_ascii_mode
+                        else R.string.direct_rime_chinese_mode
+                    )
+                } else ime.displayName
             }
         }
         spaces.forEach { spaceKey ->

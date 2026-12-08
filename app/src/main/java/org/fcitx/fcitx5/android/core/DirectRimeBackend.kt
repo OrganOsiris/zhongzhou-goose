@@ -19,6 +19,7 @@ import org.fcitx.fcitx5.android.core.engine.RimeEngineStore
 
 import org.fcitx.fcitx5.android.data.RimeProfileImportTransaction
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.input.keyboard.SpaceKeyLabelMode
 import org.fcitx.fcitx5.android.utils.LogTag
 import org.fcitx.fcitx5.android.utils.Logx
 import timber.log.Timber
@@ -149,7 +150,8 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override val candidateTabActionContext get() = snapshot?.let {
         CandidateTabActionContext(it.generation, it.tabsRevision)
     } ?: CandidateTabActionContext(inputSession, 0)
-    private val forwardedKeys = mutableSetOf<Pair<Int, Int>>()
+    private data class ForwardedKey(val sym: Int, val scanCode: Int, val virtual: Boolean)
+    private val forwardedKeys = mutableSetOf<ForwardedKey>()
     private var startupError = ""
     private val inputMethodEntryCache = DirectRimeInputMethodEntryCache()
     private val publicationState = DirectRimePublicationState(
@@ -449,8 +451,18 @@ class DirectRimeBackend(context: Context) : InputEngine {
         val modeChanged = !newSession && previous?.ready == true && value.ready &&
             (previous.schema != value.schema || previous.ascii != value.ascii)
         if (modeChanged && !directInput) {
-            statusHints.show(value.generation, if (previous!!.schema != value.schema) value.schemaName.ifEmpty { value.schema } else
-                context.getString(if (value.ascii) R.string.direct_rime_ascii_mode else R.string.direct_rime_chinese_mode))
+            val schemaChanged = previous!!.schema != value.schema
+            // 空格键标签已设为「显示中英文模式」时，中英状态在空格键上常驻可见，
+            // 切中英文就不再弹浮窗打断输入；切换方案仍照常提示方案名。
+            // 实时读偏好，设置页切换后立刻生效，不需要额外注册监听器。
+            val modeHintSuppressed = !schemaChanged && AppPrefs.isInitialized() &&
+                AppPrefs.getInstance().keyboard.spaceKeyLabelMode.getValue() == SpaceKeyLabelMode.AsciiMode
+            if (modeHintSuppressed) {
+                statusHints.clear()
+            } else {
+                statusHints.show(value.generation, if (schemaChanged) value.schemaName.ifEmpty { value.schema } else
+                    context.getString(if (value.ascii) R.string.direct_rime_ascii_mode else R.string.direct_rime_chinese_mode))
+            }
         } else if (newSession || !value.ready || value.preedit.isNotEmpty() || value.commit.isNotEmpty()) {
             statusHints.clear()
         }
@@ -500,6 +512,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
         DirectRimeStatusMenu.Labels(
             context.getString(R.string.direct_rime_ascii_mode),
             context.getString(R.string.direct_rime_chinese_mode),
+            context.getString(R.string.direct_rime_ime_name),
         ),
     )
 
@@ -547,13 +560,15 @@ class DirectRimeBackend(context: Context) : InputEngine {
                 if (BuildConfig.INPUT_DIAGNOSTICS && (bindingKeys <= 3 || nativeAt - queuedAt >= 100_000_000L))
                     Logx.i(LogTag.RimeInputTiming, "key generation=$expected ordinal=$bindingKeys service_task=${diagnosticTask?.id ?: 0} service_category=${diagnosticTask?.category ?: "none"} admission_wait_us=${(admittedAt - queuedAt) / 1000} owner_wait_us=${(ownerAt - admittedAt) / 1000} native_us=${(nativeAt - ownerAt) / 1000} publish_us=${(SystemClock.elapsedRealtimeNanos() - nativeAt) / 1000} ${nativeTiming()}")
             }
-            val keyId = sym to code
+            val keyStates = KeyStates(states)
+            // A virtual tap can overlap a physical press of the same key.
+            val keyId = ForwardedKey(sym, code, keyStates.virtual)
             val forward = if (up) forwardedKeys.remove(keyId) else
                 (bypass || (result?.ready == true && !result.handled)).also { if (it) forwardedKeys.add(keyId) }
             if (forward) {
                 // Preserve hardware down/up pairing and the frontend's virtual key fallback.
                 val unicode = KeySym(sym).editorUnicode
-                val event = FcitxEvent.KeyEvent(FcitxEvent.KeyEvent.Data(KeySym(sym), KeyStates(states), unicode, up, timestamp))
+                val event = FcitxEvent.KeyEvent(FcitxEvent.KeyEvent.Data(KeySym(sym), keyStates, unicode, up, timestamp))
                 event.inputSession = expected
                 events.offer(listOf(event))
             }
@@ -845,7 +860,10 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override suspend fun setAddonConfig(addon: String, config: RawConfig) = setImConfig(addon, config)
     override suspend fun getImConfig(key: String) = onOwner { config.describe() }
     override suspend fun setImConfig(key: String, config: RawConfig) { onOwner { this.config.setOptions(config); refreshPresentation() } }
-    override suspend fun addons() = arrayOf(AddonInfo("rime", "Rime", "librime 直连引擎", AddonCategory.InputMethod, true, true, true, false))
+    override suspend fun addons() = arrayOf(
+        AddonInfo("rime", context.getString(R.string.direct_rime_ime_name),
+            context.getString(R.string.rime_settings), AddonCategory.InputMethod, true, true, true, false)
+    )
     override suspend fun setAddonState(name: Array<String>, state: BooleanArray) { require(state.all { it }) { "Rime 引擎不可关闭" } }
     override suspend fun getAddonSubConfig(addon: String, path: String): RawConfig {
         if (path.startsWith("input-types/")) return onOwner { inputTypeOperations.read(path.removePrefix("input-types/")) }

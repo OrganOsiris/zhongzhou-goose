@@ -164,10 +164,7 @@ class SettingsSearchIndexCoverageTest {
     fun `PREFERENCE_KEYS 的值都是真实存在的偏好键`() {
         val prefSources = listOf(
             "app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt",
-            "app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePrefs.kt",
-            "app/src/main/java/org/fcitx/fcitx5/android/data/prefs/SettingsUiPreferences.kt",
-            "app/src/main/java/org/fcitx/fcitx5/android/data/prefs/SettingsUiMotionPreferences.kt",
-            "app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/SettingsUiAppearanceFragment.kt"
+            "app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePrefs.kt"
         ).mapNotNull { findSourceFile(it) }
 
         val index = findSourceFile(

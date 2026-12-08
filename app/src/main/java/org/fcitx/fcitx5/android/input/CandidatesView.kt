@@ -6,9 +6,11 @@
 package org.fcitx.fcitx5.android.input
 
 import android.annotation.SuppressLint
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -25,6 +27,9 @@ import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
+import org.fcitx.fcitx5.android.input.candidates.floating.CandidateFrameTransition
+import org.fcitx.fcitx5.android.input.candidates.floating.CandidateJellyEffect
+import org.fcitx.fcitx5.android.input.candidates.floating.CandidatePoint
 import org.fcitx.fcitx5.android.input.candidates.floating.CursorFollowingPosition
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesOrientation
@@ -65,6 +70,42 @@ class CandidatesView(
     private val itemPaddingHorizontal by candidatesPrefs.itemPaddingHorizontal
     private val floatingMode by candidatesPrefs.mode
     private val highlightRadius by candidatesPrefs.candidateHighlightRadius
+
+    // 候选窗动效偏好（默认开启）
+    private val candidateJellyEnabled by candidatesPrefs.candidateJellyEnabled
+    /** 位移时是否也做果冻形变（默认关闭，实时读取偏好） */
+    private val candidateJellyMoveEnabled by candidatesPrefs.candidateJellyMoveEnabled
+    private val candidateJellyStrength by candidatesPrefs.candidateJellyStrength
+    private val candidateJellyDuration by candidatesPrefs.candidateJellyDuration
+    private val candidateFollowAnimEnabled by candidatesPrefs.candidateFollowAnimEnabled
+    private val candidateFollowAnimDuration by candidatesPrefs.candidateFollowAnimDuration
+
+    /** 展开柔性形变控制器（在 init 里构造，偏好变化时重建） */
+    private var jellyEffect: CandidateJellyEffect? = null
+
+    /** 跟随光标平滑位移：虎壳 smoothstep 过渡 */
+    private val frameTransition = CandidateFrameTransition()
+    private var followAnimRunning = false
+    private var followTargetX = 0
+    private var followTargetY = 0
+    /** 首次定位只是摆放，不算位移，避免把展开形变替换成方向形变 */
+    private var positionInitialized = false
+    private var followOffsetX = 0
+    private var followOffsetY = 0
+    private var followClipW = 0
+    private var followClipH = 0
+    private val followFrameCallback = object : Runnable {
+        override fun run() {
+            if (!frameTransition.active) {
+                followAnimRunning = false
+                return
+            }
+            val point = frameTransition.sample(SystemClock.uptimeMillis())
+            applyFollowFrame(point.x, point.y)
+            if (frameTransition.active) postOnAnimation(this)
+            else followAnimRunning = false
+        }
+    }
 
     private val floatingPosition: FloatingCandidatesPosition?
         get() = candidatesPrefs.windowPosition(floatingMode, isVirtualKeyboardVisible)
@@ -230,6 +271,13 @@ class CandidatesView(
     private var cursorViewportHeight = Int.MAX_VALUE
     private val cursorViewportClip = Rect()
 
+    /** 展开柔性形变：包裹完整绘制（含背景），形变期间由效果类临时关闭轮廓裁剪。 */
+    override fun draw(canvas: Canvas) {
+        val effect = jellyEffect
+        if (effect == null) super.draw(canvas)
+        else effect.transform(canvas) { super.draw(it) }
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(
             limitMeasureSpec(widthMeasureSpec, cursorViewportWidth),
@@ -295,8 +343,13 @@ class CandidatesView(
             translationY = 0f
             return
         }
+        val oldX = translationX
+        val oldY = translationY
         translationX = tX
         translationY = tY
+        if (candidateJellyMoveEnabled && candidateJellyEnabled) {
+            jellyEffect?.startMove(tX - oldX, tY - oldY)
+        }
         // update touchEventReceiverWindow's position after CandidatesView's
         touchEventReceiverWindow.showAt(tX.roundToInt(), tY.roundToInt(), w, h)
         shouldUpdatePosition = false
@@ -333,8 +386,6 @@ class CandidatesView(
         )
         val x = placement.x.roundToInt()
         val y = placement.y.roundToInt()
-        translationX = (x - left).toFloat()
-        translationY = (y - this.top).toFloat()
         // Clamp drawing and touch together while the constrained layout is pending.
         if (placement.width < selfWidth || placement.height < selfHeight) {
             cursorViewportClip.set(0, 0, placement.width, placement.height)
@@ -342,10 +393,67 @@ class CandidatesView(
         } else if (clipBounds != null) {
             clipBounds = null
         }
-        if (placement.width > 0 && placement.height > 0) {
-            touchEventReceiverWindow.showAt(x + offsetX, y + offsetY, placement.width, placement.height)
+
+        // 缓存本帧的宿主偏移，供逐帧回调换算触摸窗坐标
+        followOffsetX = offsetX
+        followOffsetY = offsetY
+        followClipW = placement.width
+        followClipH = placement.height
+
+        if (candidateFollowAnimEnabled && placement.width > 0 && placement.height > 0) {
+            // 虎壳算法：以当前 translation 为 from，新落点为 to，启动连续 ease-out 过渡
+            val from = CandidatePoint(translationX.roundToInt(), translationY.roundToInt())
+            val target = CandidatePoint(x - left, y - this.top)
+            val targetChanged =
+                positionInitialized && (target.x != followTargetX || target.y != followTargetY)
+            followTargetX = target.x
+            followTargetY = target.y
+            // 只有目标位置真的变了才触发位移动效，避免过渡中途重启动画
+            if (candidateJellyMoveEnabled && candidateJellyEnabled && targetChanged) {
+                jellyEffect?.startMove(
+                    (target.x - from.x).toFloat(),
+                    (target.y - from.y).toFloat()
+                )
+            }
+            positionInitialized = true
+            frameTransition.start(from, target, SystemClock.uptimeMillis(), candidateFollowAnimDuration)
+            if (!followAnimRunning) {
+                followAnimRunning = true
+                removeCallbacks(followFrameCallback)
+                postOnAnimation(followFrameCallback)
+            }
         } else {
-            touchEventReceiverWindow.dismiss()
+            frameTransition.cancel()
+            followAnimRunning = false
+            removeCallbacks(followFrameCallback)
+            val oldX = translationX
+            val oldY = translationY
+            translationX = (x - left).toFloat()
+            translationY = (y - this.top).toFloat()
+            // 关闭跟随过渡时窗口是瞬间跳过去的，同样补一次方向性形变
+            if (candidateJellyMoveEnabled && candidateJellyEnabled && positionInitialized) {
+                jellyEffect?.startMove(translationX - oldX, translationY - oldY)
+            }
+            positionInitialized = true
+            if (placement.width > 0 && placement.height > 0) {
+                touchEventReceiverWindow.showAt(x + offsetX, y + offsetY, placement.width, placement.height)
+            } else {
+                touchEventReceiverWindow.dismiss()
+            }
+        }
+    }
+
+    /** 逐帧应用插值后的位移，并同步触摸接收窗，避免视觉与触摸区错位。 */
+    private fun applyFollowFrame(localX: Int, localY: Int) {
+        translationX = localX.toFloat()
+        translationY = localY.toFloat()
+        if (followClipW > 0 && followClipH > 0) {
+            touchEventReceiverWindow.showAt(
+                localX + left + followOffsetX,
+                localY + top + followOffsetY,
+                followClipW,
+                followClipH
+            )
         }
     }
 
@@ -683,6 +791,9 @@ class CandidatesView(
         }
         clipToOutline = true
         outlineProvider = ViewOutlineProvider.BACKGROUND
+        jellyEffect = if (candidateJellyEnabled) {
+            CandidateJellyEffect(this, candidateJellyStrength, candidateJellyDuration.toLong())
+        } else null
         add(preeditUi.root, lParams(wrapContent, wrapContent) {
             topOfParent()
             startOfParent()
@@ -728,12 +839,20 @@ class CandidatesView(
         // an aux bar re-layout for nothing (see E4).
         if (wasVisible != (visibility == VISIBLE)) {
             onPositionChanged?.invoke()
+            // 候选窗展开（隐藏→显示）：触发一次柔性形变
+            if (visibility == VISIBLE && candidateJellyEnabled) {
+                jellyEffect?.start()
+            }
         }
     }
 
     override fun onDetachedFromWindow() {
         viewTreeObserver.removeOnPreDrawListener(preDrawListener)
         viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+        removeCallbacks(followFrameCallback)
+        frameTransition.cancel()
+        followAnimRunning = false
+        jellyEffect?.cancel()
         touchEventReceiverWindow.dismiss()
         super.onDetachedFromWindow()
     }

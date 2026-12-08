@@ -42,7 +42,6 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.VoiceInputHoldEnd
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.manager.SubModeManager
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
 import org.mechdancer.dependency.Dependent
 import org.fcitx.fcitx5.android.input.dependency.InputUniqueComponent
@@ -131,21 +130,6 @@ class CommonKeyActionListener :
             } catch (_: FcitxDisconnectedException) { null } ?: return@launch
             ownerService.showDialog(dialog)
         }
-    }
-
-    private suspend fun FcitxAPI.rimeSchemaEntries(): Pair<List<Pair<String, Int>>, String?> {
-        val ime = runCatching { currentIme() }.getOrNull()
-            ?: return emptyList<Pair<String, Int>>() to null
-        if (!ime.uniqueName.equals("rime", ignoreCase = true) &&
-            !ime.addon.equals("rime", ignoreCase = true)
-        ) {
-            return emptyList<Pair<String, Int>>() to null
-        }
-        val entries = runCatching {
-            SubModeManager.resolveSchemaMenuEntries(statusArea())
-        }.getOrDefault(emptyList())
-        val currentSchema = ime.subMode.label.ifEmpty { ime.subMode.name }.trim()
-        return entries to currentSchema
     }
 
     private fun switchToVoiceInput(): Boolean {

@@ -16,31 +16,26 @@ import android.view.Menu
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.Toolbar
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
-import androidx.fragment.app.FragmentManager
-import androidx.fragment.app.PredictiveBackControl
-import com.google.android.material.color.DynamicColors
 import com.google.android.material.appbar.CollapsingToolbarLayout
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.shape.ShapeAppearanceModel
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
-import org.fcitx.fcitx5.android.data.prefs.SettingsUiMotionPreferences
-import org.fcitx.fcitx5.android.data.theme.SettingsKeyboardColors
 import org.fcitx.fcitx5.android.ui.main.keyboardtest.KeyboardTestDialog
 import org.fcitx.fcitx5.android.ui.main.keyboardtest.KeyboardTestMenu
 import org.fcitx.fcitx5.android.utils.Locales
 import org.fcitx.fcitx5.android.utils.settingsColor
 
-/** Shared Material theme for app pages, floating editors and transparent selection hosts. */
+/**
+ * Shared Material theme for app pages, floating editors and transparent selection hosts.
+ * 设置界面配色引擎已移除：所有设置页固定使用系统动态色主题（跟随系统明暗）。
+ */
 abstract class SettingsUiActivity : AppCompatActivity() {
-    private var appliedKeyboardPalette: SettingsKeyboardColors.Palette? = null
     private var keyboardTest: KeyboardTestDialog? = null
     protected open val floatingSettingsWindow: Boolean get() = false
     protected open val transparentSettingsWindow: Boolean get() = false
@@ -72,45 +67,19 @@ abstract class SettingsUiActivity : AppCompatActivity() {
     }
 
     override fun attachBaseContext(newBase: Context) {
-        // Resolve the mode before AppCompat wraps the context. Changing it in onCreate can
-        // schedule a second recreation while the requested destination is being restored.
+        // 设置界面配色引擎已移除，明暗固定跟随系统；只处理锁屏直启的存储上下文与语言。
         val storageContext = if (Build.VERSION.SDK_INT >= 24 &&
             !newBase.getSystemService(UserManager::class.java).isUserUnlocked) {
             newBase.createDeviceProtectedStorageContext()
         } else newBase
-        val selection = SettingsUiPreferences.read(storageContext)
-        delegate.localNightMode = when (selection.mode) {
-            SettingsUiPreferences.MODE_LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
-            SettingsUiPreferences.MODE_DARK -> AppCompatDelegate.MODE_NIGHT_YES
-            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-        }
-        // 设置界面的语言同样固定为简体中文，与 Application 保持一致；只更新资源配置，
-        // 不替换 base context。
         super.attachBaseContext(storageContext)
-        Locales.pinSimplifiedChinese(storageContext, resources)
+        Locales.pinSimplifiedChinese(resources)
     }
 
-    @OptIn(PredictiveBackControl::class)
     override fun onCreate(savedInstanceState: Bundle?) {
-        // FragmentManager requires this switch before any transactions, including restoration.
-        // The motion settings screen recreates its activity when this preference changes.
-        FragmentManager.enablePredictiveBack(
-            android.os.Build.VERSION.SDK_INT >= 34 &&
-                SettingsUiMotionPreferences.read(this).predictiveBack
-        )
-        setTheme(SettingsUiPreferences.themeResource(this))
+        setTheme(R.style.Theme_FcitxSettings_System)
         applyWindowTheme()
         super.onCreate(savedInstanceState)
-        // AppCompat reapplies its base theme in onCreate. Apply overlays afterwards, using
-        // the final night configuration, and before any settings content is inflated.
-        if (SettingsUiPreferences.usesSystemDynamicColors(this)) {
-            DynamicColors.applyToActivityIfAvailable(this)
-        }
-        // AppCompat can replace Resources while wrapping the base context. Install the loader on
-        // the final activity Resources, just as MDC does for its content-based dynamic colors.
-        appliedKeyboardPalette = SettingsKeyboardColors.current(this, SettingsUiPreferences.read(this))
-        appliedKeyboardPalette?.let { SettingsKeyboardColors.applyToActivity(this, it) }
-        SettingsUiPreferences.applySurfaceOptions(this)
         applyWindowTheme()
         if (floatingSettingsWindow) {
             val shape = ShapeAppearanceModel.builder()
@@ -125,7 +94,10 @@ abstract class SettingsUiActivity : AppCompatActivity() {
             return
         }
         window.setBackgroundDrawable(ColorDrawable(settingsColor(com.google.android.material.R.attr.colorSurfaceContainer)))
-        val bars = if (SettingsUiPreferences.isDark(this)) {
+        val dark = resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val bars = if (dark) {
             SystemBarStyle.dark(Color.TRANSPARENT)
         } else {
             SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
@@ -133,15 +105,8 @@ abstract class SettingsUiActivity : AppCompatActivity() {
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
     }
 
-    /** Main settings can restore navigation/drafts. Standalone editors keep their unsaved work. */
-    protected fun refreshKeyboardPalette() {
-        if (isFinishing || isDestroyed) return
-        val palette = SettingsKeyboardColors.current(this, SettingsUiPreferences.read(this)) ?: return
-        if (palette != appliedKeyboardPalette) {
-            appliedKeyboardPalette = palette
-            recreate()
-        }
-    }
+    /** 设置界面配色引擎已移除，保留空实现兼容子类调用。 */
+    protected fun refreshKeyboardPalette() { /* no-op */ }
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)

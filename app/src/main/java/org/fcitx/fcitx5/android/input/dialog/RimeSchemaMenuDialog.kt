@@ -8,7 +8,6 @@ import androidx.appcompat.app.AlertDialog
 import android.content.Context
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,7 +30,7 @@ object RimeSchemaMenuDialog {
         canSelect: () -> Boolean = { true }
     ): AlertDialog {
         val inputSession = fcitx.inputSession
-        val themed = SettingsUiPreferences.themedContext(context, SettingsUiPreferences.read(context))
+        val themed = androidx.appcompat.view.ContextThemeWrapper(context, R.style.Theme_FcitxSettings_System)
         val builder = MaterialAlertDialogBuilder(themed)
         val dialogContext = builder.context
         val actions =

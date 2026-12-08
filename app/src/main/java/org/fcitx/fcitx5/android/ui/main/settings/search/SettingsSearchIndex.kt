@@ -138,17 +138,6 @@ object SettingsSearchIndex {
      * 登记了只会让界面莫名跳动。键名必须与 `AppPrefs`/`ThemePrefs` 完全一致。
      */
     private val PREFERENCE_KEYS: Map<Int, String> = mapOf(
-        R.string.settings_ui_mode_title to "settings_ui_mode",
-        R.string.settings_ui_pure_black to "settings_ui_pure_black",
-        R.string.settings_ui_follow_keyboard to "settings_ui_follow_keyboard_theme",
-        R.string.settings_ui_dynamic_colors to "settings_ui_dynamic_colors",
-        R.string.settings_ui_palette_title to "settings_ui_palette",
-        R.string.settings_ui_recipe_title to "settings_ui_recipe",
-        R.string.settings_ui_contrast_title to "settings_ui_contrast",
-        R.string.settings_ui_motion_enter to "settings_ui_motion_enter",
-        R.string.settings_ui_motion_return to "settings_ui_motion_return",
-        R.string.settings_ui_motion_duration to "settings_ui_motion_duration",
-        R.string.settings_ui_motion_predictive to "settings_ui_motion_predictive",
         /* 键盘 · 布局与尺寸 */
         R.string.keyboard_height to "keyboard_height_percent",
         R.string.keyboard_side_padding to "keyboard_side_padding",
@@ -169,6 +158,7 @@ object SettingsSearchIndex {
         R.string.space_key_label_mode to "space_key_label_mode",
         R.string.space_swipe_move_cursor to "space_swipe_move_cursor",
         R.string.space_cursor_step_dp to "space_cursor_step_dp",
+        R.string.space_cursor_four_direction to "space_cursor_four_direction",
         R.string.show_lang_switch_key to "show_lang_switch_key",
         R.string.allow_ime_in_password_fields to "allow_ime_in_password_fields",
 
@@ -218,6 +208,12 @@ object SettingsSearchIndex {
         R.string.candidates_orientation to "candidates_window_orientation",
         R.string.candidates_window_min_width to "candidates_window_min_width",
         R.string.candidate_highlight_radius to "candidate_highlight_radius",
+        R.string.candidate_jelly_enabled to "candidate_jelly_enabled",
+        R.string.candidate_jelly_move_enabled to "candidate_jelly_move_enabled",
+        R.string.candidate_jelly_strength to "candidate_jelly_strength",
+        R.string.candidate_jelly_duration to "candidate_jelly_duration",
+        R.string.candidate_follow_anim_enabled to "candidate_follow_anim_enabled",
+        R.string.candidate_follow_anim_duration to "candidate_follow_anim_duration",
         R.string.physical_keyboard_horizontal_candidate_bar to
             "physical_keyboard_horizontal_candidate_bar",
 
@@ -226,6 +222,8 @@ object SettingsSearchIndex {
         R.string.clipboard_limit_local to "clipboard_limit_local",
         R.string.clipboard_suggestion to "clipboard_suggestion",
         R.string.clipboard_mask_sensitive to "clipboard_mask_sensitive",
+        R.string.clipboard_extract_url to "clipboard_extract_url",
+        R.string.clipboard_extract_email to "clipboard_extract_email",
         R.string.clipboard_return_after_paste to "clipboard_return_after_paste",
         R.string.clipboard_hide_favorites_in_all to "clipboard_hide_favorites_in_all",
         R.string.clipboard_limit_remote to "clipboard_limit_remote",
@@ -403,75 +401,6 @@ object SettingsSearchIndex {
             R.string.theme, P_ANDROID,
             listOf("theme", "zhuti", "配色", "夜间", "dark", "亮色", "暗色"),
             route = SettingsRoute.Theme
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_appearance, P_APPEARANCE,
-            listOf("settings theme", "界面主题", "设置主题", "monet", "动态色", "md3", "material 3"),
-            route = SettingsRoute.SettingsUiAppearance
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_mode_title, P_APPEARANCE + R.string.settings_ui_appearance,
-            listOf("dark mode", "light mode", "夜间", "深色", "浅色"),
-            route = SettingsRoute.SettingsUiAppearance
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_pure_black, P_APPEARANCE + R.string.settings_ui_appearance,
-            listOf("amoled", "oled", "black", "黑色"),
-            route = SettingsRoute.SettingsUiAppearance
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_follow_keyboard, P_APPEARANCE + R.string.settings_ui_appearance,
-            listOf("keyboard theme colors", "键盘取色", "跟随主题", "和谐配色"),
-            route = SettingsRoute.SettingsUiAppearance
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_dynamic_colors, P_APPEARANCE + R.string.settings_ui_appearance,
-            listOf("monet", "dynamic color", "壁纸配色"),
-            route = SettingsRoute.SettingsUiAppearance
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_palette_title, P_APPEARANCE + R.string.settings_ui_appearance,
-            listOf("palette", "accent", "手动配色", "色系"),
-            route = SettingsRoute.SettingsUiAppearance
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_recipe_title, P_APPEARANCE + R.string.settings_ui_appearance,
-            listOf("palette style", "cmf", "tonal", "色彩风格"),
-            route = SettingsRoute.SettingsUiAppearance
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_contrast_title, P_APPEARANCE + R.string.settings_ui_appearance,
-            listOf("contrast", "可读性"),
-            route = SettingsRoute.SettingsUiAppearance
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_motion_title, P_APPEARANCE + R.string.settings_ui_appearance,
-            listOf("animation", "motion", "gesture", "predictive back", "动画", "手势", "预测性返回"),
-            route = SettingsRoute.SettingsUiMotion
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_motion_enter,
-            P_APPEARANCE + listOf(R.string.settings_ui_appearance, R.string.settings_ui_motion_title),
-            listOf("enter animation", "页面切换", "滑入"),
-            route = SettingsRoute.SettingsUiMotion
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_motion_return,
-            P_APPEARANCE + listOf(R.string.settings_ui_appearance, R.string.settings_ui_motion_title),
-            listOf("return animation", "back animation", "滑出"),
-            route = SettingsRoute.SettingsUiMotion
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_motion_duration,
-            P_APPEARANCE + listOf(R.string.settings_ui_appearance, R.string.settings_ui_motion_title),
-            listOf("animation duration", "动画时长", "快慢"),
-            route = SettingsRoute.SettingsUiMotion
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_motion_predictive,
-            P_APPEARANCE + listOf(R.string.settings_ui_appearance, R.string.settings_ui_motion_title),
-            listOf("predictive back", "gesture", "返回手势"),
-            route = SettingsRoute.SettingsUiMotion
         ),
         SettingsSearchEntry(
             R.string.icon_theme, P_ANDROID,
@@ -687,7 +616,7 @@ object SettingsSearchIndex {
         ),
         SettingsSearchEntry(
             R.string.space_key_label_mode, P_KEYBOARD,
-            listOf("space label", "空格标签", "子模式", "submode"),
+            listOf("space label", "空格标签", "方案名", "schema", "中英文", "ascii", "英文模式", "中文模式"),
             route = keyboard(BEHAVIOR)
         ),
         SettingsSearchEntry(
@@ -698,6 +627,11 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             R.string.space_cursor_step_dp, P_KEYBOARD,
             listOf("cursor", "光标", "guangbiao", "灵敏度", "sensitivity", "step", "步进"),
+            route = keyboard(BEHAVIOR)
+        ),
+        SettingsSearchEntry(
+            R.string.space_cursor_four_direction, P_KEYBOARD,
+            listOf("cursor", "光标", "guangbiao", "四向", "上下", "方向", "direction"),
             route = keyboard(BEHAVIOR)
         ),
         SettingsSearchEntry(
@@ -953,6 +887,36 @@ object SettingsSearchIndex {
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
+            R.string.candidate_jelly_enabled, P_ANDROID,
+            listOf("jelly", "candidate animation", "候选窗动效", "柔性形变", "弹出动画"),
+            route = SettingsRoute.CandidatesWindow
+        ),
+        SettingsSearchEntry(
+            R.string.candidate_jelly_move_enabled, P_ANDROID,
+            listOf("move jelly", "位移形变", "位移动效", "跟随形变", "移动动画"),
+            route = SettingsRoute.CandidatesWindow
+        ),
+        SettingsSearchEntry(
+            R.string.candidate_follow_anim_enabled, P_ANDROID,
+            listOf("caret following", "smooth", "跟随光标", "平滑移动", "smoothstep"),
+            route = SettingsRoute.CandidatesWindow
+        ),
+        SettingsSearchEntry(
+            R.string.candidate_jelly_strength, P_ANDROID,
+            listOf("deformation", "形变强度", "幅度"),
+            route = SettingsRoute.CandidatesWindow
+        ),
+        SettingsSearchEntry(
+            R.string.candidate_jelly_duration, P_ANDROID,
+            listOf("bounce duration", "回弹时长"),
+            route = SettingsRoute.CandidatesWindow
+        ),
+        SettingsSearchEntry(
+            R.string.candidate_follow_anim_duration, P_ANDROID,
+            listOf("movement duration", "移动时长"),
+            route = SettingsRoute.CandidatesWindow
+        ),
+        SettingsSearchEntry(
             R.string.physical_keyboard_horizontal_candidate_bar, P_ANDROID,
             listOf("physical keyboard", "物理键盘", "外接键盘", "水平候选栏"),
             route = SettingsRoute.CandidatesWindow
@@ -982,6 +946,16 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             R.string.clipboard_mask_sensitive, P_ANDROID,
             listOf("sensitive", "敏感", "mingan", "隐私", "密码"),
+            route = SettingsRoute.Clipboard
+        ),
+        SettingsSearchEntry(
+            R.string.clipboard_extract_url, P_ANDROID,
+            listOf("url", "link", "网址", "链接", "提取"),
+            route = SettingsRoute.Clipboard
+        ),
+        SettingsSearchEntry(
+            R.string.clipboard_extract_email, P_ANDROID,
+            listOf("email", "mail", "电邮", "邮箱", "提取"),
             route = SettingsRoute.Clipboard
         ),
         SettingsSearchEntry(

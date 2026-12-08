@@ -36,7 +36,6 @@ import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.*
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.utils.settingsColor
 
@@ -63,7 +62,7 @@ internal class JsAppDialog(
 ) : Dialog(service), LifecycleOwner {
     private val panelLifecycle = LifecycleRegistry(this)
     override val lifecycle: Lifecycle get() = panelLifecycle
-    private val uiContext = SettingsUiPreferences.themedContext(service, SettingsUiPreferences.read(service))
+    private val uiContext = androidx.appcompat.view.ContextThemeWrapper(service, R.style.Theme_FcitxSettings_System)
     private val surfaceColor = uiContext.settingsColor(com.google.android.material.R.attr.colorSurfaceContainerHigh)
     private val textColor = uiContext.settingsColor(com.google.android.material.R.attr.colorOnSurface)
     private val mutedColor = uiContext.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
