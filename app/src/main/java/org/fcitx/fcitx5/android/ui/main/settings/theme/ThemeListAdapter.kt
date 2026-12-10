@@ -137,12 +137,11 @@ abstract class ThemeListAdapter : RecyclerView.Adapter<ThemeListAdapter.ViewHold
                         else -> ThemeThumbnailUi.State.Normal
                     }
                 )
-                val isRandom = ThemeManager.isRandomTheme(theme)
                 root.setOnClickListener {
                     onSelectTheme(theme)
                 }
                 root.setOnLongClickListener {
-                    if (theme is Theme.Custom && !isRandom) {
+                    if (theme is Theme.Custom) {
                         onExportTheme(theme)
                         true
                     } else if (theme is Theme.Monet) {
@@ -151,19 +150,20 @@ abstract class ThemeListAdapter : RecyclerView.Adapter<ThemeListAdapter.ViewHold
                     } else false
                 }
                 editButton.setOnClickListener {
-                    when {
-                        isRandom -> onEditRandomTheme(theme as Theme.Custom)
-                        theme is Theme.Custom -> onEditTheme(theme)
-                        theme is Theme.Monet -> onEditMonetTheme(theme)
+                    when (theme) {
+                        is Theme.Custom -> onEditTheme(theme)
+                        is Theme.Monet -> onEditMonetTheme(theme)
+                        else -> {}
                     }
                 }
                 exportButton.setOnClickListener {
-                    when {
-                        theme is Theme.Custom && !isRandom -> onExportTheme(theme)
-                        theme is Theme.Monet -> onExportTheme(theme.toCustom())
+                    when (theme) {
+                        is Theme.Custom -> onExportTheme(theme)
+                        is Theme.Monet -> onExportTheme(theme.toCustom())
+                        else -> {}
                     }
                 }
-                setRandomAction(if (isRandom) ({ onRandomizeTheme() }) else null)
+                setRandomAction(null)
             }
             else -> throw IllegalArgumentException(INVALID_TYPE + it)
         }
@@ -180,10 +180,6 @@ abstract class ThemeListAdapter : RecyclerView.Adapter<ThemeListAdapter.ViewHold
     abstract fun onEditTheme(theme: Theme.Custom)
 
     abstract fun onEditMonetTheme(theme: Theme.Monet)
-
-    abstract fun onEditRandomTheme(theme: Theme.Custom)
-
-    abstract fun onRandomizeTheme()
 
     abstract fun onExportTheme(theme: Theme.Custom)
 

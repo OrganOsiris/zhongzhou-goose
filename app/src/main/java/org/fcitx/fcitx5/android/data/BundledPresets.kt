@@ -102,21 +102,14 @@ object BundledPresets {
         "theme/蓝狐狸.json" to 709L
     )
 
+    /**
+     * 内置主题只保留三维度：Pixel（代码内置）、Monet（随系统取色）、WeChat（随包资源）。
+     * 上一次合入官方更新时这份列表被同步回官方全量皮肤，重新带回了一堆本地已删除的
+     * 主题条目——assets 里已无对应文件，只会安静跳过，但会让「内置主题」看起来又变多了。
+     */
     private val themeAssets = listOf(
-        "森林集·write.json",
-        "长日将烬.json",
-        "braun-minimal-dark.json",
-        "braun-minimal-light.json",
-        "Caramel Dawn.json",
-        "Caramel Ember.json",
-        "github-dark-dim.json",
-        "industrial-orange-light.json",
-        "isGboard.json",
-        "sage-journey.json",
         "WeChat Dark.json",
-        "wechat-light.json",
-        "水彩.json",
-        "普蓝.json"
+        "wechat-light.json"
     )
 
     private val iconThemeAssets = listOf(

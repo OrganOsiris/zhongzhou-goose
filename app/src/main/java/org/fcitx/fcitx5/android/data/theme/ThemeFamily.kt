@@ -19,6 +19,12 @@ data class ThemeFamily(
 
     val isDualMode: Boolean get() = light != null && dark != null
 
+    /** 由「皮肤配对」功能生成的双模对（两块都带 pairedFrom 标记），可解散回到单独皮肤。 */
+    val isPairGenerated: Boolean
+        get() = isDualMode &&
+            (light as? Theme.Custom)?.pairedFrom != null &&
+            (dark as? Theme.Custom)?.pairedFrom != null
+
     val primaryTheme: Theme get() = light ?: dark!!
 
     val isBuiltin: Boolean get() = primaryTheme is Theme.Builtin || primaryTheme is Theme.Monet

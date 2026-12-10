@@ -35,6 +35,12 @@ python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/fx/release/*.apk
 
 上游 `SandyYuR/fcitx5-android` 挂在 `upstream` 只读远端，私人仓是 `origin`。旧的 `fcitx_fxliang_slik` 工作线（官方 fork 副本）不在这个仓库里。
 
+## 致谢与来源
+
+- **落字特效、指尖生花**：来自**同文大海版**。
+- **果冻特效**：来自**豆沙包**大佬魔改的**豆包输入法**。
+- 本项目是 **OrganOsiris** 的个人自用版本，仅按自己的使用习惯维护，不承诺通用性与长期支持。
+
 ## 许可
 
 沿用上游的 [Apache-2.0 许可证](LICENSE)。感谢 Fcitx5 for Android、fxliang、Rime、OpenCC 与所有贡献者。

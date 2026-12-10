@@ -1490,6 +1490,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             styledColorOrDefault(android.R.attr.colorAccent, DefaultHighlightColor).alpha(0.4f)
         InputFeedbacks.syncSystemPrefs()
         applyPendingThemeIfPossible()
+        // 「随机选主题」开关：每次键盘升起从主题库随机换一个主题（不含当前使用中的）。
+        // pickRandomThemeFromLibrary 内部在库中只有一个主题时直接返回 false，不会无谓刷新。
+        if (ThemeManager.prefs.randomThemeOnShow.getValue()) {
+            ThemeManager.pickRandomThemeFromLibrary()
+        }
     }
 
     override fun onWindowHidden() {

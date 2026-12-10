@@ -18,6 +18,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.text.InputType
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -308,6 +310,18 @@ class ThemeFragment : Fragment() {
             addView(LinearLayout(this@with).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(this@with).apply {
+                    text = "配对"
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(settingsColor(android.R.attr.colorAccent))
+                    setPadding(dp(8), dp(4), dp(8), dp(4))
+                }, LinearLayout.LayoutParams(wrapContent, wrapContent))
+                setOnClickListener { showPairDialog() }
+            }, LinearLayout.LayoutParams(wrapContent, wrapContent))
+            addView(LinearLayout(this@with).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(6), dp(4), dp(2), dp(4))
                 addView(TextView(this@with).apply {
                     text = "全部皮肤"
@@ -508,26 +522,8 @@ class ThemeFragment : Fragment() {
     }
 
     private fun onFamilySelected(family: ThemeFamily) {
-        if (family.isRandom) {
-            randomizeTheme()
-            return
-        }
         ThemeManager.selectThemeFamily(family)
         refreshPreviewAndSelection(family)
-    }
-
-    private fun randomizeTheme() {
-        val ctx = requireContext()
-        lifecycleScope.withLoadingDialog(ctx) {
-            val result = ThemeManager.randomizeTheme()
-            ThemeManager.selectThemeFamily(
-                ThemeFamily("__random__", result.theme.name,
-                    light = if (!result.theme.isDark) result.theme else null,
-                    dark = if (result.theme.isDark) result.theme else null)
-            )
-            refreshFamilies()
-            ctx.toast("已生成随机主题（评分 ${result.score.total}）")
-        }
     }
 
     private fun showAllThemesDialog() {
@@ -716,20 +712,6 @@ class ThemeFragment : Fragment() {
         val darkMonet = family.dark as? Theme.Monet
 
         when {
-            family.isRandom -> {
-                options += ThemeActionSheetDialog.Option(
-                    title = "随机换一套配色",
-                    subtitle = "生成新的随机键盘主题",
-                    iconRes = R.drawable.ic_baseline_palette_24,
-                ) { randomizeTheme() }
-                (family.primaryTheme as? Theme.Custom)?.let { custom ->
-                    options += ThemeActionSheetDialog.Option(
-                        title = "编辑当前随机主题",
-                        subtitle = "微调颜色、背景与外观绑定",
-                        iconRes = R.drawable.ic_baseline_edit_24,
-                    ) { customEditorLauncher.launch(custom) }
-                }
-            }
             lightMonet != null || darkMonet != null -> {
                 lightMonet?.let { m ->
                     options += ThemeActionSheetDialog.Option(
@@ -758,6 +740,13 @@ class ThemeFragment : Fragment() {
                         subtitle = darkCustom.name,
                         iconRes = R.drawable.ic_baseline_dark_mode_24,
                     ) { customEditorLauncher.launch(darkCustom) }
+                    if (family.isPairGenerated) {
+                        options += ThemeActionSheetDialog.Option(
+                            title = "解散皮肤对",
+                            subtitle = "删除这对副本，两块源皮肤恢复为单独皮肤",
+                            iconRes = R.drawable.ic_baseline_delete_24,
+                        ) { confirmDissolvePair(family) }
+                    }
                 } else {
                     val only = lightCustom ?: darkCustom!!
                     options += ThemeActionSheetDialog.Option(
@@ -819,6 +808,128 @@ class ThemeFragment : Fragment() {
                 refreshFamilies()
             }
             .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** 把两个已导入的自定义皮肤配成一个新的亮/暗双模皮肤对（源皮肤保留，副本独立）。 */
+    private fun confirmDissolvePair(family: ThemeFamily) {
+        val ctx = requireContext()
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("解散皮肤对")
+            .setMessage("确定解散「${family.displayName}」吗？只删除这对亮/暗副本，组成它的两个源皮肤不受影响。")
+            .setPositiveButton("解散") { _, _ ->
+                viewLifecycleOwner.lifecycleScope.withLoadingDialog(ctx) {
+                    ThemeManager.dissolveThemePair(family)
+                    refreshFamilies()
+                    ctx.toast("已解散皮肤对，源皮肤已恢复为单独皮肤")
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * 皮肤配对选择窗：与「全部皮肤」共用同一套双列缩略图网格，
+     * 每个已导入皮肤一张卡片，选中即回调。
+     */
+    private fun showThemeGridPicker(
+        title: String,
+        themes: List<Theme.Custom>,
+        onPick: (Theme.Custom) -> Unit,
+    ) {
+        val ctx = requireContext()
+        lateinit var dialog: AlertDialog
+        val adapter = ThemeFamilyAdapter(
+            horizontal = false,
+            onSelect = { family ->
+                val picked = (family.light ?: family.dark) as? Theme.Custom
+                    ?: return@ThemeFamilyAdapter
+                dialog.dismiss()
+                onPick(picked)
+            },
+            onMore = { _, _ -> },
+            showMore = false,
+        )
+        adapter.submit(
+            themes.map { theme ->
+                ThemeFamily(
+                    id = "pair:${theme.name}",
+                    displayName = theme.name,
+                    light = if (theme.isDark) null else theme,
+                    dark = if (theme.isDark) theme else null,
+                )
+            },
+            null,
+        )
+        val recycler = ThemeGridRecyclerView(ctx, themeGridMaxHeight(ctx)).apply {
+            layoutManager = GridLayoutManager(ctx, 2)
+            this.adapter = adapter
+            clipToPadding = false
+            setPadding(ctx.dp(14), ctx.dp(10), ctx.dp(14), ctx.dp(14))
+            addItemDecoration(object : RecyclerView.ItemDecoration() {
+                override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+                    val pos = parent.getChildAdapterPosition(view)
+                    val col = pos % 2
+                    val half = ctx.dp(6)
+                    outRect.left = if (col == 0) 0 else half
+                    outRect.right = if (col == 1) 0 else half
+                    outRect.bottom = ctx.dp(14)
+                }
+            })
+        }
+        dialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle(title)
+            .setView(recycler)
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showPairDialog() {
+        val ctx = requireContext()
+        // 只列出已导入的自定义皮肤作为配对素材；排除随机主题
+        val sources = ThemeManager.getAllThemes()
+            .filterIsInstance<Theme.Custom>()
+            .filter { !ThemeManager.isRandomTheme(it) }
+            .distinctBy { it.name }
+        if (sources.size < 2) {
+            ctx.toast("至少需要两个已导入的皮肤才能配对")
+            return
+        }
+
+        fun chooseDark(light: Theme.Custom) {
+            showThemeGridPicker(
+                "选择暗色皮肤（与「${light.name}」配对）",
+                sources.filter { it.name != light.name },
+            ) { dark -> askPairName(light, dark) }
+        }
+
+        showThemeGridPicker("选择亮色皮肤（第 1 步 / 共 2 步）", sources) { light ->
+            chooseDark(light)
+        }
+    }
+
+    private fun askPairName(light: Theme.Custom, dark: Theme.Custom) {
+        val ctx = requireContext()
+        val input = EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            hint = "给皮肤对起个名字"
+            setText("双模皮肤")
+            setSelection(text.length)
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("命名皮肤对")
+            .setMessage("会生成「亮色·浅色」和「亮色·深色」两个独立副本，原来的两个皮肤仍保留。")
+            .setView(input)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty()
+                    .ifEmpty { "双模皮肤" }
+                viewLifecycleOwner.lifecycleScope.withLoadingDialog(ctx) {
+                    val family = ThemeManager.createThemePair(light, dark, name)
+                    refreshFamilies()
+                    ctx.toast("已生成皮肤对「${family.displayName}」")
+                }
+            }
             .show()
     }
 

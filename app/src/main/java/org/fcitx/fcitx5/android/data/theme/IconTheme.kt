@@ -179,9 +179,8 @@ data class IconTheme(
             // 语言切换按钮在 ASCII mode 下的图标：与上面中文态槽位成对，主题可分别覆盖。
             "toolbar.language_switch_ascii",
             "toolbar.theme",
-            // 日夜主题切换与随机主题是两枚不同的按钮，槽位也不能共用一个。
+            // 日夜主题切换是独立的一枚按钮，槽位不与主题按钮共用。
             "toolbar.theme_toggle",
-            "toolbar.random_theme",
             "toolbar.icon_theme",
             "toolbar.input_method_options",
             "toolbar.switch_input_method",

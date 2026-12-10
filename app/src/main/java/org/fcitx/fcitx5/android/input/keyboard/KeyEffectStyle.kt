@@ -28,6 +28,7 @@ enum class KeyEffectStyle(
     TWINKLE(R.string.key_effect_twinkle),
     HEARTBEAT(R.string.key_effect_heartbeat),
     METEOR(R.string.key_effect_meteor),
+    DRAGON(R.string.key_effect_dragon),
     RANDOM(R.string.key_effect_random);
 
     companion object {

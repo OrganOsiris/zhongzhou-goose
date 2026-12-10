@@ -304,13 +304,11 @@ object ThemeManager {
     )
 
     fun getTheme(name: String) =
-        randomThemeOrNull()?.takeIf { it.name == name }
-            ?: customThemes.find { it.name == name }
+        customThemes.find { it.name == name }
             ?: monetThemes.find { it.name == name }
             ?: BuiltinThemes.find { it.name == name }
 
     fun getAllThemes(): List<Theme> = buildList {
-        randomThemeOrNull()?.let(::add)
         addAll(customThemes)
         addAll(monetThemes)
         addAll(BuiltinThemes)
@@ -520,6 +518,12 @@ object ThemeManager {
     }
 
     fun selectThemeFamily(family: ThemeFamily, preferDark: Boolean? = null) {
+        // 选中亮/暗双模皮肤对时，自动打开「跟随系统夜间模式」，让亮暗两块随系统切换；
+        // 同时把这对的亮色/暗色写入 lightModeTheme / darkModeTheme。
+        // 显式 preferDark（用户点了预览上的太阳/月亮）仍按固定模式处理，不与自动跟随冲突。
+        if (family.isDualMode && preferDark == null) {
+            prefs.followSystemDayNightTheme.setValue(true)
+        }
         if (preferDark != null) {
             prefs.followSystemDayNightTheme.setValue(false)
             prefs.fixedDarkMode.setValue(preferDark)
@@ -536,6 +540,18 @@ object ThemeManager {
     }
 
     fun getAllThemeFamilies(): List<ThemeFamily> = ThemeFamily.group(getAllThemes())
+
+    /**
+     * 随机选主题：从主题库的全部主题（不含正在使用中的那个）里随机挑一个，
+     * 走 [selectThemeFamily] 设为当前（双模皮肤对会自动带上亮暗跟随逻辑）。
+     * 由「随机选主题」开关在每次键盘升起时调用；库中只有一个主题时不切换。
+     */
+    fun pickRandomThemeFromLibrary(): Boolean {
+        val candidates = getAllThemeFamilies().filter { it.id != activeThemeFamily().id }
+        if (candidates.isEmpty()) return false
+        selectThemeFamily(candidates.random())
+        return true
+    }
 
     fun activeThemeFamily(): ThemeFamily =
         ThemeFamily.findForTheme(getAllThemeFamilies(), activeTheme)
@@ -594,6 +610,77 @@ object ThemeManager {
             boundSoundSet = source.boundSoundSet,
             boundKeyboardLayout = source.boundKeyboardLayout,
         )
+    }
+
+    /**
+     * 把两个已导入的自定义皮肤配成一个新的亮/暗双模皮肤对。
+     *
+     * 采用「保留并新增」模型：源皮肤 [lightSource] / [darkSource] 原样保留，
+     * 各自深拷贝成独立主题「[name]·浅色」「[name]·深色」（图片文件也独立），
+     * 靠 [ThemeFamily] 既有后缀规则自动合并为一个双模 family。
+     * 这样删掉单独的源皮肤不会影响皮肤对，解散皮肤对也不会波及源皮肤。
+     *
+     * @return 新建的双模 family（未选中，仅加入列表）
+     */
+    suspend fun createThemePair(
+        lightSource: Theme.Custom,
+        darkSource: Theme.Custom,
+        name: String,
+    ): ThemeFamily = withContext(Dispatchers.IO) {
+        val base = name.trim().ifEmpty { "双模皮肤" }
+        require(base != RANDOM_THEME_NAME) { "Invalid pair name" }
+        val lightName = "$base·浅色"
+        val darkName = "$base·深色"
+        // 名称冲突时自动加序号，避免覆盖已有主题
+        fun unique(candidate: String): String {
+            if (getTheme(candidate) == null) return candidate
+            var i = 2
+            while (true) {
+                val next = "$candidate ($i)"
+                if (getTheme(next) == null) return next
+                i++
+            }
+        }
+        val finalLightName = unique(lightName)
+        val finalDarkName = unique(darkName)
+        // 两个副本名必须共用同一个基础名，否则 group() 不会合并成一个 family。
+        // 若其中一个被加了序号，把另一个也对齐到同一基础名。
+        val displayBase = finalLightName.removeSuffix("·浅色")
+        val alignedDarkName = if (finalDarkName.removeSuffix("·深色") == displayBase) {
+            finalDarkName
+        } else {
+            unique("$displayBase·深色")
+        }
+        val lightCopy = ThemeFilesManager.duplicateTheme(
+            lightSource, finalLightName, overrideIsDark = false, pairedFrom = lightSource.name)
+        val darkCopy = ThemeFilesManager.duplicateTheme(
+            darkSource, alignedDarkName, overrideIsDark = true, pairedFrom = darkSource.name)
+        withContext(Dispatchers.Main.immediate) {
+            publishSavedTheme(lightCopy)
+            publishSavedTheme(darkCopy)
+            fireThemeListChange()
+            getAllThemeFamilies().firstOrNull {
+                it.isDualMode && it.containsName(lightCopy.name) && it.containsName(darkCopy.name)
+            } ?: ThemeFamily(
+                id = displayBase,
+                displayName = displayBase,
+                light = lightCopy,
+                dark = darkCopy,
+            )
+        }
+    }
+
+    /**
+     * 解散一个由 [createThemePair] 生成的双模皮肤对：只删除这对的两个副本主题，
+     * 组成它的源皮肤（若仍在）原样保留，回到单独的皮肤状态。
+     */
+    suspend fun dissolveThemePair(family: ThemeFamily): Int = withContext(Dispatchers.Main.immediate) {
+        val targets = family.deletableThemes.map { it.name }.toSet()
+        if (targets.isEmpty()) 0 else {
+            val count = targets.size
+            deleteCustomThemes(targets)
+            count
+        }
     }
 
     fun nonActiveImportName(name: String, reservedNames: Set<String> = emptySet()): String {
@@ -687,39 +774,11 @@ object ThemeManager {
         prefs.registerOnChangeListener(onThemePrefsChange)
         _activeTheme = evaluateActiveTheme()
         syncBoundResources(_activeTheme)
-        // 新装/升级用户从未用过随机主题时，主题列表也要直接出现随机主题卡片：
-        // 这里仅生成并持久化槽位，不切换用户当前主题。
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !appContext.userManager.isUserUnlocked) return null
         val revision = themeListRevision
         return FcitxApplication.getInstance().coroutineScope.launch {
             val themes = withContext(Dispatchers.IO) { ThemeFilesManager.listThemes() }
             if (themeListRevision == revision) applyRefreshedThemes(themes)
-            // Publish the saved theme before the first random-slot generation/scoring pass.
-            ensureRandomSlotSeeded()
         }
-    }
-
-    /**
-     * 保证随机主题槽位存在；存在则直接返回，不覆盖已有结果。
-     *
-     * 仅生成并持久化，不调用 applyRandomTheme()——不能在用户只是打开主题列表时
-     * 擅自切换他正在用的主题。
-     */
-    suspend fun ensureRandomSlotSeeded(): RandomThemeResult = randomSlotMutex.withLock {
-        var generated = false
-        val cached = withContext(Dispatchers.Main.immediate) { randomSlot }
-        val proposed = cached ?: withContext(Dispatchers.IO) { loadRandomSlot() }
-            ?: withContext(Dispatchers.Default) {
-                generated = true
-                val result = ThemeRandomizer.generateBestRandomTheme(name = RANDOM_THEME_NAME)
-                RandomThemeSlot(result.theme, result.candidate, result.score, result.attempts)
-            }
-        val slot = withContext(Dispatchers.Main.immediate) {
-            if (randomSlot == null) { randomSlot = proposed; fireThemeListChange() }
-            randomSlot!!
-        }
-        if (generated && slot === proposed) withContext(Dispatchers.IO) { persistRandomSlot(slot) }
-        RandomThemeResult(slot.theme, requireNotNull(slot.candidate), requireNotNull(slot.score), slot.attempts)
     }
 
     fun onSystemPlatteChange(newConfig: Configuration) {

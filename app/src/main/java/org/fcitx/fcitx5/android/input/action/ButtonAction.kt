@@ -156,7 +156,6 @@ sealed class ButtonAction {
                 AiAssistantAction,
                 JsToolsAction,
                 ThemeToggleAction,
-                RandomThemeAction,
                 LanguageSwitchAction,
                 ThemeAction,
                 IconThemeAction,
@@ -201,7 +200,6 @@ sealed class ButtonAction {
                 AiAssistantAction,
                 JsToolsAction,
                 ThemeToggleAction,
-                RandomThemeAction
             )
         }
 
@@ -212,7 +210,6 @@ sealed class ButtonAction {
             listOf(
                 LanguageSwitchAction,
                 ThemeAction,
-                RandomThemeAction,
                 IconThemeAction,
                 InputMethodOptionsAction,
                 ReloadConfigAction,
@@ -457,37 +454,6 @@ data object ThemeToggleAction : ButtonAction() {
         view: View
     ) {
         AppUtil.launchMainToThemeList(context)
-    }
-}
-
-data object RandomThemeAction : ButtonAction() {
-    override val id = "random_theme"
-    override val defaultIcon = R.drawable.ic_random_theme_24
-    override val defaultLabelRes = R.string.random_theme
-    override val iconSlot = "toolbar.random_theme"
-
-    override fun execute(
-        context: Context,
-        service: FcitxInputMethodService,
-        fcitx: FcitxConnection,
-        windowManager: InputWindowManager,
-        view: View?,
-        onActionComplete: (() -> Unit)?
-    ) {
-        service.lifecycleScope.launch {
-            val result = ThemeManager.randomizeTheme()
-            context.toast(
-                context.getString(
-                    R.string.random_theme_toast,
-                    result.total,
-                    result.contrast,
-                    result.hue,
-                    result.sat,
-                    result.light
-                )
-            )
-            onActionComplete?.invoke()
-        }
     }
 }
 

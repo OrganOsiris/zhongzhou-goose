@@ -190,7 +190,44 @@ var foxy = {
   },
   http: {
     supportsConfiguredEndpoints: __hasAppApi,
-    request: function (options) { return __n_appHttp(JSON.stringify(options)); },
+    // Foxy 插件普遍用 request({url, method, body, headers}) 发普通 HTTPS；该入口在 App 会话由
+    // __n_appHttp 提供，但语音会话只绑了受限的 __n_httpPost。为了让同一份插件跨会话可用，
+    // 这里做一层降级桥：仅支持 POST（语音会话的 post 本就只发 JSON POST），剔除宿主保留头
+    // （Content-Type 由宿主固定为 application/json），并把 post 返回的纯 body 包成 request
+    // 约定的 {status, ok, headers, body} JSON 字符串。非 2xx 时 __n_httpPost 会抛 HTTP 错误，
+    // 这里转成 {status:'HTTP 4xx', body:...} 让插件既能拿到状态码也不会中断会话。
+    request: function (options) {
+      if (typeof __n_appHttp === "function") return __n_appHttp(JSON.stringify(options));
+      var o = options || {};
+      var rawHeaders = o.headers || {};
+      var headers = {};
+      for (var k in rawHeaders) {
+        if (!Object.prototype.hasOwnProperty.call(rawHeaders, k)) continue;
+        if (String(k).toLowerCase() === "content-type") continue;  // 宿主保留头
+        headers[k] = rawHeaders[k];
+      }
+      var method = String(o.method || "POST").toUpperCase();
+      if (method !== "POST" && method !== "GET") {
+        return Promise.reject(new Error("http.request in voice session supports POST only"));
+      }
+      // GET 在语音桥没有对应能力，明确拒绝，避免静默改语义。
+      if (method === "GET") return Promise.reject(new Error("http.request GET is not available in voice session"));
+      // 用 Promise.resolve().then 起链：describe 会话的 stub 会同步抛错，也要变成 rejected Promise。
+      return Promise.resolve().then(function () {
+        return __native.httpPost(__str(o.url), "", __str(o.body), JSON.stringify(headers));
+      }).then(function (text) {
+        return JSON.stringify({ status: 200, ok: true, headers: {}, body: text == null ? "" : String(text) });
+      }, function (err) {
+        var message = __errorText(err) || String(err);
+        var match = /HTTP\s+(\d+)/i.exec(message);
+        return JSON.stringify({
+          status: match ? Number(match[1]) : 0,
+          ok: false,
+          headers: {},
+          body: message
+        });
+      });
+    },
     post: function (url, secretField, jsonBody, headersJson) {
       return __native.httpPost(__str(url), __str(secretField), String(jsonBody), __str(headersJson));
     },
@@ -256,7 +293,9 @@ var foxy = {
       onBinary: __hasAppApi, onError: __hasAppApi, onClose: __hasAppApi
     },
     http: {
-      request: __hasHttp, post: __hasVoiceApi, supportsConfiguredEndpoints: __hasHttp,
+      // 语音会话下 request 走 __n_httpPost 降级桥（POST 可用），能力与 post 对齐。
+      request: __hasHttp || __hasVoiceApi,
+      post: __hasVoiceApi, supportsConfiguredEndpoints: __hasHttp,
       stream: __hasAppApi, cancelStream: __hasAppApi, onChunk: __hasAppApi,
       onEnd: __hasAppApi, onError: __hasAppApi
     },
