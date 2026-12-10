@@ -3291,6 +3291,11 @@ class InputView(
 
     internal fun clearTypingEffects() = keyEffects.clear()
 
+    @Keep
+    private val onTypingEffectPreferenceChange = ManagedPreferenceProvider.OnChangeListener { key ->
+        if (key in ThemeManager.prefs.typingEffectPrefNames) clearTypingEffects()
+    }
+
     /**
      * 光效主色：跟随主题强调色；开启自定义色但留空时随机生成一个
      * 稍低饱和、明度不过亮也不过暗的色相，白底也能看清。
@@ -3524,6 +3529,7 @@ class InputView(
         advancedPrefs.registerOnChangeListener(onKeyboardSizeChangeListener)
         keyboardPrefs.registerOnChangeListener(onCandidatePreferenceChangeListener)
         candidatesPrefs.registerOnChangeListener(onCandidatePreferenceChangeListener)
+        ThemeManager.prefs.registerOnChangeListener(onTypingEffectPreferenceChange)
         restoreFloatingAndOneHandState()
         updateFloatingState()
         updateFloatingHandlesVisibility()
@@ -4026,6 +4032,7 @@ class InputView(
         keyboardPrefs.unregisterOnChangeListener(onKeyboardSizeChangeListener)
         keyboardPrefs.unregisterOnChangeListener(onCandidatePreferenceChangeListener)
         candidatesPrefs.unregisterOnChangeListener(onCandidatePreferenceChangeListener)
+        ThemeManager.prefs.unregisterOnChangeListener(onTypingEffectPreferenceChange)
         ConfigProviders.removeButtonsLayoutListener(onButtonsLayoutChangeListener)
         ConfigProviders.removeIconChangeListener(onIconChangeListener)
         // Components that register on process-scoped singletons must undo that here:

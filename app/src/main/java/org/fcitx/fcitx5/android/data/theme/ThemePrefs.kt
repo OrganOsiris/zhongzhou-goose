@@ -199,6 +199,145 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
         enableUiOn = { keyJellyEnabled.getValue() }
     )
 
+    init {
+        val legacyKey = "key_ripple_effect"
+        if (sharedPreferences.contains(legacyKey)) {
+            sharedPreferences.edit {
+                if (!sharedPreferences.contains(keyRippleMode.key)) {
+                    val enabled = try {
+                        sharedPreferences.getBoolean(legacyKey, false)
+                    } catch (_: ClassCastException) {
+                        false
+                    }
+                    putString(keyRippleMode.key, if (enabled) KeyRippleMode.Spread.name else KeyRippleMode.None.name)
+                }
+                remove(legacyKey)
+            }
+        }
+    }
+
+    val wideKeyFaceIcons = switch(
+        R.string.wide_key_face_icons, "wide_key_face_icons", false,
+        summary = R.string.wide_key_face_icons_summary
+    )
+
+    // 「指尖生花」按键特效：默认关闭，避免改变原有的按键观感。
+    val keyEffectEnabled = switch(R.string.key_effect_enable, "key_effect_enabled", false)
+
+    val keyEffectStyle = enumList(
+        R.string.key_effect_style,
+        "key_effect_style",
+        KeyEffectStyle.OFF,
+        enableUiOn = { keyEffectEnabled.getValue() }
+    )
+
+    val keyEffectSpeed = int(
+        R.string.key_effect_speed,
+        "key_effect_speed",
+        100,
+        30,
+        300,
+        "%",
+        10,
+        enableUiOn = { keyEffectEnabled.getValue() }
+    )
+
+    val keyEffectDensity = int(
+        R.string.key_effect_density,
+        "key_effect_density",
+        100,
+        30,
+        200,
+        "%",
+        10,
+        enableUiOn = { keyEffectEnabled.getValue() }
+    )
+
+    // 按键光效自定义主色：关闭时跟随主题强调色。
+    val keyEffectCustomColorEnabled = switch(
+        R.string.key_effect_custom_color_enabled,
+        "key_effect_custom_color_enabled",
+        false,
+        enableUiOn = { keyEffectEnabled.getValue() }
+    )
+
+    val keyEffectCustomColor = ManagedPreference.PString(
+        sharedPreferences,
+        "key_effect_custom_color",
+        "", // 启用自定义颜色时，空值表示每次触发随机取色。
+    ).also { preference ->
+        preference.register()
+        object : ManagedPreferenceUi<Preference>(
+            preference.key,
+            enableUiOn = { keyEffectEnabled.getValue() && keyEffectCustomColorEnabled.getValue() },
+        ) {
+            override fun createUi(context: Context) = Preference(context).apply {
+                key = preference.key
+                isPersistent = false
+                isIconSpaceReserved = false
+                isSingleLineTitle = false
+                setTitle(R.string.key_effect_custom_color)
+            }
+        }.registerUi()
+    }
+
+    // 「落字」上屏特效：文字上屏时逐字飘散，默认关闭。
+    val landedEffectEnabled = switch(R.string.landed_effect_enable, "landed_effect_enabled", false)
+
+    val landedEffectDirection = enumList(
+        R.string.landed_effect_direction,
+        "landed_effect_direction",
+        LandedDirection.UP,
+        enableUiOn = { landedEffectEnabled.getValue() }
+    )
+
+    // 落字字号：相对基准字号的百分比。基准为键盘高度的 11%。
+    val landedEffectSize = int(
+        R.string.landed_effect_size,
+        "landed_effect_size",
+        100,
+        40,
+        200,
+        "%",
+        10,
+        enableUiOn = { landedEffectEnabled.getValue() }
+    )
+
+    // 落字速度：100% 为基准，倍率越大，播放时间越短。
+    val landedEffectSpeed = int(
+        R.string.landed_effect_speed,
+        "landed_effect_speed",
+        100,
+        30,
+        300,
+        "%",
+        10,
+        enableUiOn = { landedEffectEnabled.getValue() }
+    )
+
+    // 落字字符类别控制：三类可独立勾选。默认全开。
+    val landedAllowHan = switch(
+        R.string.landed_allow_han, "landed_allow_han", true,
+        enableUiOn = { landedEffectEnabled.getValue() }
+    )
+    val landedAllowAlpha = switch(
+        R.string.landed_allow_alpha, "landed_allow_alpha", true,
+        enableUiOn = { landedEffectEnabled.getValue() }
+    )
+    val landedAllowSymbol = switch(
+        R.string.landed_allow_symbol, "landed_allow_symbol", true,
+        enableUiOn = { landedEffectEnabled.getValue() }
+    )
+
+    // InputView reads these when emitting a hit or an accepted commit.
+    val typingEffectPrefNames = setOf(
+        keyEffectEnabled.key, keyEffectStyle.key, keyEffectSpeed.key, keyEffectDensity.key,
+        keyEffectCustomColorEnabled.key, keyEffectCustomColor.key,
+        landedEffectEnabled.key, landedEffectDirection.key, landedEffectSize.key, landedEffectSpeed.key,
+        landedAllowHan.key, landedAllowAlpha.key, landedAllowSymbol.key,
+    )
+
+>>>>>>> e1f1ed9e2 (优化(特效设置): 将运行参数更新限定到特效图层)
     val moveMainTextForAltLabel = switch(
         R.string.move_main_text_for_alt_label,
         "move_main_text_for_alt_label",
