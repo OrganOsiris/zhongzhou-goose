@@ -503,7 +503,7 @@ class ThemeFragment : Fragment() {
 
     private fun refreshFamilies() {
         val families = ThemeManager.getAllThemeFamilies()
-        val active = ThemeManager.activeThemeFamily()
+        val active = ThemeManager.activeThemeFamily(families)
         horizontalAdapter?.submit(families, active.id)
         allThemesGridAdapter?.submit(families, active.id)
         refreshPreviewAndSelection(active)
@@ -530,7 +530,7 @@ class ThemeFragment : Fragment() {
         val ctx = requireContext()
         allThemesDialog?.dismiss()
         val families = ThemeManager.getAllThemeFamilies()
-        val active = ThemeManager.activeThemeFamily()
+        val active = ThemeManager.activeThemeFamily(families)
         var selection: Set<String>? = null
         lateinit var dialog: AlertDialog
 
@@ -1008,7 +1008,6 @@ class ThemeFragment : Fragment() {
                 try {
                     val family = ThemeManager.createThemePair(light, dark, name)
                     dialog.dismiss()
-                    refreshFamilies()
                     ctx.toast("已生成皮肤对「${family.displayName}」")
                 } catch (cancel: CancellationException) {
                     throw cancel

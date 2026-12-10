@@ -566,14 +566,16 @@ object ThemeManager {
      * 由「随机选主题」开关在每次键盘升起时调用；库中只有一个主题时不切换。
      */
     fun pickRandomThemeFromLibrary(): Boolean {
-        val candidates = getAllThemeFamilies().filter { it.id != activeThemeFamily().id }
+        val families = getAllThemeFamilies()
+        val candidates = families.filter { it.id != activeThemeFamily(families).id }
         if (candidates.isEmpty()) return false
         selectThemeFamily(candidates.random())
         return true
     }
 
-    fun activeThemeFamily(): ThemeFamily =
-        ThemeFamily.findForTheme(getAllThemeFamilies(), activeTheme)
+    @JvmOverloads
+    fun activeThemeFamily(families: List<ThemeFamily> = getAllThemeFamilies()): ThemeFamily =
+        ThemeFamily.findForTheme(families, activeTheme)
             ?: ThemeFamily("default", DefaultTheme.name, DefaultTheme, null)
 
     fun setFixedAppearanceDark(dark: Boolean) {
