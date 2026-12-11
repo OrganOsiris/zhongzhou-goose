@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="js_app_services">调用插件服务</string>
+    <string name="js_app_service_title">允许调用插件服务？</string>
+    <string name="js_app_service_message">是否允许此应用调用「%1$s」提供的「%2$s」服务？\n\n传入的文本将交给此服务处理；可在插件设置中撤销授权。</string>
+    <string name="js_app_service_host_message">是否允许服务提供方「%1$s」连接 %2$s？\n\n处理的文本和该提供方配置的 API 密钥可能发送到此域名，不会跟随重定向。</string>
     <string name="js_app_execution_timeout">应用运算超时，已停止执行</string>
 </resources>
