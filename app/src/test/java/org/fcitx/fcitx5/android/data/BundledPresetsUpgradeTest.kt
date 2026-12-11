@@ -163,9 +163,37 @@ class BundledPresetsUpgradeTest {
         assertArrayEquals(edited, file.readBytes())
     }
 
+    @Test fun watercolorLookupUpgradeRecognizesBothPreviousLineEndingsAndPreservesSameLengthEdits() {
+        val assetPath = "bundled/icon_themes/水彩.json"
+        val old = requireNotNull(javaClass.getResourceAsStream(
+            "/bundled/watercolor-icons-before-lookup-icons.json.gz"
+        )).use { java.util.zip.GZIPInputStream(it).use { stream -> stream.readBytes() } }
+        assertEquals(272705, old.size)
+        assertEquals("ee97107157face6e5defc8ca4219d856c9cf1fca2f4abf0cc47e573795b950ca",
+            java.security.MessageDigest.getInstance("SHA-256").digest(old).toHexString())
+        val expected = File("src/main/assets/$assetPath").readText().replace("\r\n", "\n").encodeToByteArray()
+        for ((size, released) in listOf(
+            272705 to old,
+            272839 to old.decodeToString().replace("\n", "\r\n").encodeToByteArray(),
+        )) {
+            assertEquals(size, released.size)
+            val destination = temp.newFile().apply { writeBytes(released) }
+            handled.add("$assetPath#${expected.size}")
+            assertEquals(1, install(assetPath, destination, expected))
+            assertArrayEquals(expected, destination.readBytes())
+            assertEquals(0, install(assetPath, destination, expected))
+            val edited = released.decodeToString().replaceFirst("\"水彩\"", "\"自绘\"").encodeToByteArray()
+            assertEquals(released.size, edited.size)
+            assertFalse(released.contentEquals(edited))
+            destination.writeBytes(edited)
+            assertEquals(0, install(assetPath, destination, expected))
+            assertArrayEquals(edited, destination.readBytes())
+        }
+    }
+
     @Test fun releasedFoxyAssetsMigrateFromEveryKnownPreviousSize() {
         val released = mapOf(
-            "bundled/icon_themes/水彩.json" to listOf(183743, 188289, 262232, 264678, 269247, 266801, 272667, 272801, 273016),
+            "bundled/icon_themes/水彩.json" to listOf(183743, 188289, 262232, 264678, 269247, 266801, 272667, 272801, 273016, 272705, 272839),
             "bundled/icon_themes/普蓝.json" to listOf(62181, 83553, 105328),
             "bundled/keyboard_layouts/TextKeyboardLayout.水彩.json" to listOf(30782, 29432, 34547, 35444),
             "bundled/keyboard_layouts/TextKeyboardLayout.普蓝.json" to listOf(9436, 9902, 13424),

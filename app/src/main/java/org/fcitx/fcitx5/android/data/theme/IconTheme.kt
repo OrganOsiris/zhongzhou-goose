@@ -172,6 +172,8 @@ data class IconTheme(
             "toolbar.js_tools",
             "toolbar.js_app.youdao_translate",
             "toolbar.js_app.bilibili_translate",
+            "toolbar.js_app.zdic_lookup",
+            "toolbar.js_app.baidu_baike",
             "toolbar.voice_input",
             "toolbar.voice_input_active",
             "toolbar.more",

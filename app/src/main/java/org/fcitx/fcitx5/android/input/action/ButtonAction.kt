@@ -995,6 +995,8 @@ internal data class JsAppButtonAction(
     override val iconSlot = when (pluginId to appId) {
         "js:youdao-free-translate" to "youdao_translate" -> "toolbar.js_app.youdao_translate"
         "js:bilibili-translate" to "bilibili_translate" -> "toolbar.js_app.bilibili_translate"
+        "js:zdic-foxy" to "zdic_lookup" -> "toolbar.js_app.zdic_lookup"
+        "js:baidu-baike-foxy" to "baidu_baike" -> "toolbar.js_app.baidu_baike"
         else -> "toolbar.js_tools"
     }
     override val hasLongPress = true

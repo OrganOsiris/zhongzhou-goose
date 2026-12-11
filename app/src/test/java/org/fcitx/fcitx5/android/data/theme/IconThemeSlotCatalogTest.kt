@@ -125,6 +125,34 @@ class IconThemeSlotCatalogTest {
         }
     }
 
+    @Test fun watercolorLookupIconsAndSpaceKeepTheSuppliedSvgAndOtherIcons() {
+        val assets = File("src/main/assets/bundled")
+            .takeIf { it.isDirectory } ?: File("app/src/main/assets/bundled")
+        val text = File(assets, "icon_themes/水彩.json").readText().replace("\r\n", "\n")
+        val theme = Json.decodeFromString<IconTheme>(text)
+        val sources = mapOf(
+            "toolbar.js_app.zdic_lookup" to "zdic-toolbar.svg",
+            "toolbar.js_app.baidu_baike" to "baidu-baike-toolbar-v2-adjusted.svg",
+            "keys.space" to "U+537F.svg",
+        )
+        for ((slot, source) in sources) {
+            assertTrue("$slot missing from the slot catalog", slot in IconTheme.ALL_SLOTS)
+            assertEquals(slot, File(assets, "icon_sources/$source").readText().replace("\r\n", "\n"),
+                theme.icons.getValue(slot).replace("\r\n", "\n"))
+        }
+        val oldText = requireNotNull(javaClass.getResourceAsStream(
+            "/bundled/watercolor-icons-before-lookup-icons.json.gz"
+        )).use { stream -> java.util.zip.GZIPInputStream(stream).bufferedReader(Charsets.UTF_8).use { it.readText() } }
+        val old = Json.decodeFromString<IconTheme>(oldText)
+        assertEquals(old.icons - sources.keys, theme.icons - sources.keys)
+        assertEquals(old.copy(icons = emptyMap()), theme.copy(icons = emptyMap()))
+        java.util.zip.ZipFile(File(assets, "skins/watercolor.tgskin")).use { archive ->
+            val packaged = archive.getInputStream(archive.getEntry("icons/icon_theme.json"))
+                .bufferedReader(Charsets.UTF_8).use { it.readText() }
+            assertEquals("The installed package must contain the same three icons", text, packaged)
+        }
+    }
+
     @Test fun allThreeWatercolorShiftImagesMatchTheOriginalSet() {
         val theme = Json.decodeFromString<IconTheme>(File("src/main/assets/bundled/icon_themes/水彩.json").readText())
         // SHA-256 of the decoded SVGs in c1307b794, the parent of b73552da2.
