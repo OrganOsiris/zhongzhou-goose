@@ -1487,6 +1487,34 @@ class MacroEditorDialogFragment : DialogFragment() {
                 .show()
         }
 
+        private fun showTextProcessingActionPicker(onSelect: (String) -> Unit) {
+            lifecycleScope.launch {
+                val choices = try {
+                    JsServiceModeBinding.available(Locales.uiLanguageTag)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (!isAdded || dialog?.isShowing != true) return@launch
+                val labels = listOf(getString(R.string.js_text_service_default)) + choices.map { it.label + "\n" + it.detail }
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.js_text_service_choose)
+                    .setItems(labels.toTypedArray()) { _, index ->
+                        if (index == 0) {
+                            onSelect(TextProcessingAction.id)
+                        } else {
+                            val choice = choices[index - 1]
+                            onSelect(requireNotNull(JsServiceModeBinding.encode(
+                                choice.target.pluginId, choice.target.serviceId, choice.target.modeId,
+                            )))
+                        }
+                    }
+                    .setNegativeButton(R.string.macro_editor_picker_cancel, null)
+                    .show()
+            }
+        }
+
         private fun getAppActionLabel(actionId: String): String {
             if (actionId == JsToolsAction.id) return getString(R.string.js_tools)
             JsAppButtonBinding.decode(actionId)?.let { target ->

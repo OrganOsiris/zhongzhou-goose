@@ -8,6 +8,7 @@ import androidx.tracing.trace
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
 import org.fcitx.directrime.Native
 import org.fcitx.directrime.Snapshot
 import org.fcitx.fcitx5.android.FcitxApplication
@@ -99,6 +100,8 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     }
     override fun releaseInputKey(ticket: InputKeyGate.Ticket) = keyGate.release(ticket)
     private val events = InputEventQueue()
+    // Owner-only sequence, deliberately independent of input/session and native revisions.
+    private var inputEventBarrierId = 0L
     private val flow = MutableSharedFlow<FcitxEvent<*>>(extraBufferCapacity = 64)
     override val eventFlow = flow.asSharedFlow()
     private val config = DirectRimeConfig(this.context)
@@ -315,6 +318,32 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         finally { Logx.i(LogTag.RimeLifecycle, "startup phase=$name duration_ms=${SystemClock.elapsedRealtime() - start}") }
     }
     private suspend fun <T> onOwner(block: () -> T): T = withContext(owner) { block() }
+
+    override suspend fun enqueueInputEventBarrier(): Long = coroutineScope {
+        check(registry.currentState == FcitxLifecycle.State.READY) { "Input event barrier requires a running backend" }
+        val request = currentCoroutineContext()
+        // Wake capacity waiters on shutdown even if the Main collector has already detached.
+        val stopping = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            registry.stateFlow.first { it != FcitxLifecycle.State.READY }
+            request.cancel(CancellationException("Input event barrier backend stopped"))
+        }
+        try {
+            // As with key admission, backpressure must suspend before entering onOwner.
+            events.awaitCapacity()
+            onOwner {
+                request.ensureActive()
+                check(registry.currentState == FcitxLifecycle.State.READY) { "Input event barrier backend stopped" }
+                check(inputEventBarrierId < Long.MAX_VALUE) { "Input event barrier IDs exhausted" }
+                val id = ++inputEventBarrierId
+                events.offer(listOf(FcitxEvent.InputBarrierEvent(id).apply {
+                    inputSession = this@DirectRimeBackend.inputSession
+                }))
+                id
+            }
+        } finally {
+            stopping.cancel()
+        }
+    }
     private fun nativeTiming(values: LongArray = Native.operationTiming()): String =
         "core_us=${values[0] / 1000} read_commit_us=${values[1] / 1000} read_context_us=${values[2] / 1000} read_status_us=${values[3] / 1000} input_tabs_us=${values[4] / 1000} core_cpu_us=${if (values[5] < 0) -1 else values[5] / 1000} core_minflt=${values[6]} core_majflt=${values[7]} core_nvcsw=${values[8]} core_nivcsw=${values[9]} io_open_us=${values[10] / 1000} io_read_us=${values[11] / 1000} io_write_us=${values[12] / 1000} io_sync_us=${values[13] / 1000} io_stat_us=${values[14] / 1000} io_calls=${values[15]} input_priority=${interactivePriority.lastPriority}"
     private fun refreshSchemas() {

@@ -34,6 +34,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeListActivity
 import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 import org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity
 import org.fcitx.fcitx5.android.input.voice.js.JsAppButtonBinding
+import org.fcitx.fcitx5.android.input.voice.js.JsServiceModeBinding
 import org.fcitx.fcitx5.android.utils.AppUtil
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
 import org.fcitx.fcitx5.android.utils.buildDocumentsProviderIntent
@@ -139,6 +140,7 @@ sealed class ButtonAction {
          */
         fun fromId(id: String): ButtonAction? =
             JsAppButtonBinding.decode(id)?.let { JsAppButtonAction(it.pluginId, it.appId) }
+                ?: JsServiceModeBinding.decode(id)?.let(::JsServiceModeButtonAction)
                 ?: allActions.find { it.id == id }
 
         /**
@@ -154,6 +156,7 @@ sealed class ButtonAction {
                 ClipboardAction,
                 VoiceInputAction,
                 AiAssistantAction,
+                TextProcessingAction,
                 JsToolsAction,
                 ThemeToggleAction,
                 LanguageSwitchAction,
@@ -198,6 +201,7 @@ sealed class ButtonAction {
                 ClipboardAction,
                 VoiceInputAction,
                 AiAssistantAction,
+                TextProcessingAction,
                 JsToolsAction,
                 ThemeToggleAction,
             )
@@ -214,7 +218,8 @@ sealed class ButtonAction {
                 InputMethodOptionsAction,
                 ReloadConfigAction,
                 VirtualKeyboardAction,
-                OneHandedKeyboardAction
+                OneHandedKeyboardAction,
+                TextProcessingAction
             )
         }
 

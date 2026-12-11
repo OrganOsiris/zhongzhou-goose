@@ -23,6 +23,16 @@ interface FcitxImmediateState {
      */
     val eventFlow: SharedFlow<FcitxEvent<*>>
 
+    /**
+     * Queue an ordered event after earlier owner work. A positive ID is acknowledged only when
+     * the consumer handles its [FcitxEvent.InputBarrierEvent]; returning it does not imply delivery.
+     * IDs increase throughout one backend instance, including stop/start. Zero means unsupported.
+     * Cancellation or a stopped backend rejects admission. Never wait for the consumer on the owner.
+     */
+    suspend fun enqueueInputEventBarrier(): Long = 0
+
+    /** Synchronous invalidation prevents queued results reaching a different editor. */
+    fun invalidateInputSession(): Long = 0
     val inputSession: Long get() = 0
     val candidateActionContext: CandidateActionContext get() = CandidateActionContext(inputSession, 0)
     val candidateTabActionContext: CandidateTabActionContext get() = CandidateTabActionContext(inputSession, 0)
