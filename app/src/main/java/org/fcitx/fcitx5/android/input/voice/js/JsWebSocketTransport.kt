@@ -2,8 +2,6 @@
 package org.fcitx.fcitx5.android.input.voice.js
 
 import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
-import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
@@ -78,7 +76,7 @@ internal class JsWebSocketTransport(
     private val nextId = AtomicInteger(1)
 
     fun install(js: QuickJs) {
-        js.function("__n_wsConnect") { args ->
+        js.hostFunction("__n_wsConnect") { args ->
             connect(
                 url = text(args, 0),
                 secretField = text(args, 1),
@@ -87,26 +85,26 @@ internal class JsWebSocketTransport(
                 headersJson = text(args, 4),
             )
         }
-        js.asyncFunction("__n_wsWaitOpen") { args -> awaitOpen(text(args, 0)); null }
-        js.function("__n_wsSend") { args ->
+        js.hostAsyncFunction("__n_wsWaitOpen") { args -> awaitOpen(text(args, 0)); null }
+        js.hostFunction("__n_wsSend") { args ->
             val connection = connectionForSend(text(args, 0))
             val message = text(args, 1)
             require(message.utf8Size() <= JsVoiceRuntime.WEBSOCKET_BYTES) { "WebSocket message exceeds its limit" }
             check(connection.socketForSend().send(message)) { "WebSocket send failed" }
             null
         }
-        js.function("__n_wsSendBinary") { args ->
+        js.hostFunction("__n_wsSendBinary") { args ->
             val connection = connectionForSend(text(args, 0))
             check(connection.socketForSend().send(ByteString.of(*decode(text(args, 1))))) { "WebSocket send failed" }
             null
         }
-        js.function("__n_wsSendGzipFrame") { args ->
+        js.hostFunction("__n_wsSendGzipFrame") { args ->
             val connection = connectionForSend(text(args, 0))
             val frame = JsVoiceHelpers.gzipFrame(decode(text(args, 1)), decode(text(args, 2)))
             check(connection.socketForSend().send(ByteString.of(*frame))) { "WebSocket send failed" }
             null
         }
-        js.function("__n_wsClose") { args ->
+        js.hostFunction("__n_wsClose") { args ->
             val id = text(args, 0)
             val connection = connections.remove(id)
             connection?.deactivate()?.close(1000, null)

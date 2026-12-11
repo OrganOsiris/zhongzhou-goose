@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="js_app_execution_timeout">应用运算超时，已停止执行</string>
+</resources>
