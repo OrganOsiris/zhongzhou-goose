@@ -142,7 +142,9 @@ class ThemeSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
         fixedModePreference = fixedMode
         checkNotNull(switchPreference.parent).addPreference(fixedMode)
 
-        val effectColor = checkNotNull(preferenceScreen.findPreference<Preference>(prefs.keyEffectCustomColor.key))
+        // 此时基类的 preferenceScreen 属性尚未赋值（仍在 createPreferenceScreen 的 also 中），
+        // 必须使用回调传入的 screen 查找，否则会空指针。
+        val effectColor = checkNotNull(screen.findPreference<Preference>(prefs.keyEffectCustomColor.key))
         refreshEffectColor(effectColor)
         effectColor.setOnPreferenceClickListener {
             showEffectColorPicker(effectColor)
