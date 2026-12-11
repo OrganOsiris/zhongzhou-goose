@@ -487,10 +487,13 @@ object ThemeManager {
             }
         }
 
-    suspend fun deleteThemeFromEditor(name: String) = editorSaveMutex.withLock {
+    suspend fun deleteThemeFromEditor(name: String) = deleteThemeFromEditor(name, expected = null)
+
+    private suspend fun deleteThemeFromEditor(name: String, expected: Theme.Custom?) = editorSaveMutex.withLock {
         withContext(NonCancellable) {
             val theme = withContext(Dispatchers.Main.immediate) { customThemes.firstOrNull { it.name == name } }
-                ?: return@withContext
+            check(expected == null || theme == expected) { "皮肤已变更，请重新打开操作菜单" }
+            if (theme == null) return@withContext
             val retained = withContext(Dispatchers.Main.immediate) { customThemes.filter { it.name != name } }
             withContext(Dispatchers.IO) { ThemeFilesManager.deleteThemeFiles(theme, retained) }
             withContext(Dispatchers.Main.immediate) {
@@ -502,12 +505,18 @@ object ThemeManager {
         }
     }
 
-    suspend fun deleteCustomThemes(names: Set<String>): Map<String, Throwable> {
+    suspend fun deleteCustomThemes(names: Set<String>): Map<String, Throwable> =
+        deleteCustomThemes(names, emptyMap())
+
+    private suspend fun deleteCustomThemes(
+        names: Set<String>,
+        expected: Map<String, Theme.Custom>,
+    ): Map<String, Throwable> {
         val failures = linkedMapOf<String, Throwable>()
         for (name in names) {
             if (name == RANDOM_THEME_NAME) continue
             try {
-                deleteThemeFromEditor(name)
+                deleteThemeFromEditor(name, expected[name])
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -612,75 +621,122 @@ object ThemeManager {
         )
     }
 
-    /**
-     * 把两个已导入的自定义皮肤配成一个新的亮/暗双模皮肤对。
-     *
-     * 采用「保留并新增」模型：源皮肤 [lightSource] / [darkSource] 原样保留，
-     * 各自深拷贝成独立主题「[name]·浅色」「[name]·深色」（图片文件也独立），
-     * 靠 [ThemeFamily] 既有后缀规则自动合并为一个双模 family。
-     * 这样删掉单独的源皮肤不会影响皮肤对，解散皮肤对也不会波及源皮肤。
-     *
-     * @return 新建的双模 family（未选中，仅加入列表）
-     */
+    /** Publish both independent copies to the list after both definitions are saved. */
     suspend fun createThemePair(
         lightSource: Theme.Custom,
         darkSource: Theme.Custom,
         name: String,
-    ): ThemeFamily = withContext(Dispatchers.IO) {
-        val base = name.trim().ifEmpty { "双模皮肤" }
-        require(base != RANDOM_THEME_NAME) { "Invalid pair name" }
-        val lightName = "$base·浅色"
-        val darkName = "$base·深色"
-        // 名称冲突时自动加序号，避免覆盖已有主题
-        fun unique(candidate: String): String {
-            if (getTheme(candidate) == null) return candidate
-            var i = 2
-            while (true) {
-                val next = "$candidate ($i)"
-                if (getTheme(next) == null) return next
-                i++
+    ): ThemeFamily = editorSaveMutex.withLock {
+        withContext(NonCancellable) {
+            val themes = withContext(Dispatchers.Main.immediate) {
+                check(lightSource.name != darkSource.name &&
+                    lightSource in customThemes && darkSource in customThemes) { "源皮肤已变更，请重新选择" }
+                getAllThemes()
             }
-        }
-        val finalLightName = unique(lightName)
-        val finalDarkName = unique(darkName)
-        // 两个副本名必须共用同一个基础名，否则 group() 不会合并成一个 family。
-        // 若其中一个被加了序号，把另一个也对齐到同一基础名。
-        val displayBase = finalLightName.removeSuffix("·浅色")
-        val alignedDarkName = if (finalDarkName.removeSuffix("·深色") == displayBase) {
-            finalDarkName
-        } else {
-            unique("$displayBase·深色")
-        }
-        val lightCopy = ThemeFilesManager.duplicateTheme(
-            lightSource, finalLightName, overrideIsDark = false, pairedFrom = lightSource.name)
-        val darkCopy = ThemeFilesManager.duplicateTheme(
-            darkSource, alignedDarkName, overrideIsDark = true, pairedFrom = darkSource.name)
-        withContext(Dispatchers.Main.immediate) {
-            publishSavedTheme(lightCopy)
-            publishSavedTheme(darkCopy)
-            fireThemeListChange()
-            getAllThemeFamilies().firstOrNull {
-                it.isDualMode && it.containsName(lightCopy.name) && it.containsName(darkCopy.name)
-            } ?: ThemeFamily(
-                id = displayBase,
-                displayName = displayBase,
-                light = lightCopy,
-                dark = darkCopy,
-            )
+            val copies = withContext(Dispatchers.IO) {
+                ThemeFilesManager.duplicateThemePair(lightSource, darkSource, name, themes)
+            }
+            withContext(Dispatchers.Main.immediate) {
+                customThemes.addAll(0, copies)
+                themeListRevision++
+                val family = getAllThemeFamilies().first { family ->
+                    family.isPairGenerated && copies.all { family.contains(it) }
+                }
+                fireThemeListChange()
+                family
+            }
         }
     }
 
     /**
-     * 解散一个由 [createThemePair] 生成的双模皮肤对：只删除这对的两个副本主题，
-     * 组成它的源皮肤（若仍在）原样保留，回到单独的皮肤状态。
+     * 解散皮肤对：不再删除副本，而是清掉配对标记、把亮/暗两块改成独立名字，
+     * 让它们作为两张普通皮肤留在列表里。
+     *
+     * 新名字刻意用「·浅色版 / ·深色版」而不是「·浅色 / ·深色」：
+     * 后者会被 [ThemeFamily.group] 再次合并成一张双模卡，用户就看不到解散产物了。
      */
-    suspend fun dissolveThemePair(family: ThemeFamily): Int = withContext(Dispatchers.Main.immediate) {
-        val targets = family.deletableThemes.map { it.name }.toSet()
-        if (targets.isEmpty()) 0 else {
-            val count = targets.size
-            deleteCustomThemes(targets)
-            count
+    suspend fun dissolveThemePair(family: ThemeFamily): Result<List<String>> {
+        require(family.isPairGenerated)
+        val light = family.light as? Theme.Custom
+            ?: return Result.failure(IllegalStateException("浅色版已变更，请刷新后重试"))
+        val dark = family.dark as? Theme.Custom
+            ?: return Result.failure(IllegalStateException("深色版已变更，请刷新后重试"))
+        val base = ThemeFamily.parseBase(light).first.take(180)
+        val reserved = mutableSetOf<String>()
+        val lightName = uniqueThemeName("$base 浅色版", reserved)
+        val darkName = uniqueThemeName("$base 深色版", reserved)
+        return runCatching {
+            listOf(
+                renameTheme(light.copy(pairedFrom = null), lightName).getOrThrow(),
+                renameTheme(dark.copy(pairedFrom = null), darkName).getOrThrow(),
+            ).map { it.name }
         }
+    }
+
+    /**
+     * 重命名一个自定义皮肤：定义文件、背景资源引用、明暗模式偏好与内存列表一并迁移。
+     * 同名直接失败，绝不覆盖已有皮肤。
+     */
+    suspend fun renameTheme(theme: Theme.Custom, newName: String): Result<Theme.Custom> {
+        val target = try {
+            ThemeStoragePaths.requireName(newName.trim()).also {
+                require(it != RANDOM_THEME_NAME) { "不能占用随机主题名称" }
+            }
+        } catch (error: IllegalArgumentException) {
+            return Result.failure(error)
+        }
+        if (target == theme.name) return Result.success(theme)
+        if (getTheme(target) != null) {
+            return Result.failure(IllegalArgumentException("已存在同名皮肤：${target}"))
+        }
+        return runCatching {
+            // oldName 传入原名字，saveEditedTheme 会同步改掉 lightModeTheme /
+            // darkModeTheme / normalModeTheme 的引用，并清理旧定义文件
+            saveEditedTheme(theme.copy(name = target), theme.name, null, null)
+        }
+    }
+
+    /**
+     * 重命名整个皮肤家族：双模皮肤会同时改亮/暗两块并保持合并关系；
+     * 单模皮肤只改自己。内置 / 莫奈皮肤不支持重命名。
+     */
+    suspend fun renameThemeFamily(family: ThemeFamily, newName: String): Result<List<String>> {
+        val base = try {
+            ThemeStoragePaths.requireName(newName.trim())
+        } catch (error: IllegalArgumentException) {
+            return Result.failure(error)
+        }
+        val light = family.light as? Theme.Custom
+        val dark = family.dark as? Theme.Custom
+        if (light == null && dark == null) {
+            return Result.failure(IllegalArgumentException("内置皮肤不能重命名"))
+        }
+        return runCatching {
+            if (light != null && dark != null) {
+                val reserved = mutableSetOf<String>()
+                val lightName = uniqueThemeName("$base·浅色", reserved)
+                val darkName = uniqueThemeName("$base·深色", reserved)
+                listOf(
+                    renameTheme(light, lightName).getOrThrow(),
+                    renameTheme(dark, darkName).getOrThrow(),
+                ).map { it.name }
+            } else {
+                listOf(renameTheme((light ?: dark!!), base).getOrThrow().name)
+            }
+        }
+    }
+
+    /** 为配对/解散生成不撞车的名字；[reserved] 收集同一批次内已经分配的名字。 */
+    private fun uniqueThemeName(base: String, reserved: MutableSet<String>): String {
+        val root = ThemeStoragePaths.requireName(base.take(180))
+        var candidate = root
+        var index = 2
+        while (getTheme(candidate) != null || candidate in reserved) {
+            candidate = ThemeStoragePaths.requireName("$root ($index)")
+            index++
+        }
+        reserved += candidate
+        return candidate
     }
 
     fun nonActiveImportName(name: String, reservedNames: Set<String> = emptySet()): String {

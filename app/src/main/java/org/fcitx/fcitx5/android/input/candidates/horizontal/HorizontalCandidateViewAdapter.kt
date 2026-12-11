@@ -13,8 +13,6 @@ import androidx.tracing.trace
 import com.google.android.flexbox.FlexboxLayoutManager
 import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.data.theme.Theme
-import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgeContent
-import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgePosition
 import org.fcitx.fcitx5.android.input.candidates.CandidateItemUi
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
 import org.fcitx.fcitx5.android.input.font.FontProviders
@@ -25,18 +23,11 @@ import splitties.views.dsl.core.wrapContent
 open class HorizontalCandidateViewAdapter(
     val theme: Theme,
     initialHorizontalOverflowEnabled: Boolean = true,
-    initialCandidateIndexBadgeEnabled: Boolean = false,
-    initialCandidateIndexBadgePosition: CandidateIndexBadgePosition = CandidateIndexBadgePosition.TopLeft,
-    initialCandidateIndexBadgeContent: CandidateIndexBadgeContent = CandidateIndexBadgeContent.EngineLabel,
 ) : RecyclerView.Adapter<CandidateViewHolder>() {
 
-    private object BadgePositionChanged
     private object HighlightChanged
 
     private var horizontalOverflowEnabled = initialHorizontalOverflowEnabled
-    private var candidateIndexBadgeEnabled = initialCandidateIndexBadgeEnabled
-    private var candidateIndexBadgePosition = initialCandidateIndexBadgePosition
-    private var candidateIndexBadgeContent = initialCandidateIndexBadgeContent
 
     // Cache candidate/comment fonts and refresh only when font configuration changes.
     private var candFont: Typeface? = FontProviders.resolveTypeface("cand_font", null)
@@ -72,24 +63,6 @@ open class HorizontalCandidateViewAdapter(
     fun setHorizontalOverflowEnabled(enabled: Boolean) {
         if (horizontalOverflowEnabled == enabled) return
         horizontalOverflowEnabled = enabled
-        notifyDataSetChanged()
-    }
-
-    fun setCandidateIndexBadgeEnabled(enabled: Boolean) {
-        if (candidateIndexBadgeEnabled == enabled) return
-        candidateIndexBadgeEnabled = enabled
-        notifyDataSetChanged()
-    }
-
-    fun setCandidateIndexBadgePosition(position: CandidateIndexBadgePosition) {
-        if (candidateIndexBadgePosition == position) return
-        candidateIndexBadgePosition = position
-        notifyDataSetChanged()
-    }
-
-    fun setCandidateIndexBadgeContent(content: CandidateIndexBadgeContent) {
-        if (candidateIndexBadgeContent == content) return
-        candidateIndexBadgeContent = content
         notifyDataSetChanged()
     }
 
@@ -156,11 +129,6 @@ open class HorizontalCandidateViewAdapter(
         } else if (plan.removeCount > 0) {
             notifyItemRangeRemoved(plan.removePosition, plan.removeCount)
         }
-        // RecyclerView moves retained suffix holders without rebinding them. Only
-        // the badge/index depends on their new position; keep candidate text/layout intact.
-        if (candidateIndexBadgeEnabled && plan.shiftedSuffixCount > 0) {
-            notifyItemRangeChanged(plan.shiftedSuffixStart, plan.shiftedSuffixCount, BadgePositionChanged)
-        }
         // Re-bind the highlight outside the structurally changed range. Positions
         // are resolved by [CandidateUpdatePlan] AFTER the insert/remove shift; a
         // naive notifyItemChanged(oldActive) targets the wrong item once items
@@ -198,27 +166,6 @@ open class HorizontalCandidateViewAdapter(
         return true
     }
 
-    /**
-     * 按当前的 [candidateIndexBadgeContent] 算出该位置候选的角标文本（引擎标签为空时
-     * 或候选下标越界时返回 null 表示隐藏）。
-     *
-     * - 引擎标签取 `CandidateWord.label`（适配层已按 `select_labels → select_keys →
-     *   (i+1)%10` 算好并带了尾空格，这里只做 trim）。
-     * - 栏内序号用的是**栏内位置**（`position`，不是全局 `position + indexOffset`）：
-     *   与 `635d3aa2` 引入时一致，角标永远描述当前这一栏里第几个。它不承诺指向
-     *   全局候选下标——翻页/窗口平移后角标按新栏重算。
-     */
-    private fun resolveCandidateIndexBadgeText(position: Int, candidate: CandidateWord): String? {
-        if (position !in candidates.indices) return null
-        return when (candidateIndexBadgeContent) {
-            CandidateIndexBadgeContent.SequenceOneBased -> (position + 1).toString()
-            CandidateIndexBadgeContent.SequenceZeroBased -> position.toString()
-            CandidateIndexBadgeContent.EngineLabel -> candidate.label.trim().ifEmpty {
-                (position + 1).toString()
-            }
-        }
-    }
-
     @CallSuper
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CandidateViewHolder {
         val ui = CandidateItemUi(parent.context, theme, candFont, commentFont, barStyle = true)
@@ -250,26 +197,11 @@ open class HorizontalCandidateViewAdapter(
         holder.ui.refreshConfiguredFont(candFont)
         holder.ui.setActive(position == activeIndex)
         val candidate = candidates[position]
-        holder.ui.setIndexBadge(
-            if (candidateIndexBadgeEnabled) {
-                resolveCandidateIndexBadgeText(position, candidate)
-            } else {
-                null
-            },
-            candidateIndexBadgePosition,
-        )
         holder.update(position + indexOffset, candidate)
     }
 
     override fun onBindViewHolder(holder: CandidateViewHolder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.isNotEmpty() && payloads.all { it === BadgePositionChanged || it === HighlightChanged }) {
-            if (payloads.any { it === BadgePositionChanged }) {
-                holder.ui.setIndexBadge(
-                    if (candidateIndexBadgeEnabled) resolveCandidateIndexBadgeText(position, candidates[position]) else null,
-                    candidateIndexBadgePosition,
-                )
-                holder.updateIndex(position + indexOffset)
-            }
+        if (payloads.isNotEmpty() && payloads.all { it === HighlightChanged }) {
             holder.ui.setActive(position == activeIndex)
         } else {
             super.onBindViewHolder(holder, position, payloads)

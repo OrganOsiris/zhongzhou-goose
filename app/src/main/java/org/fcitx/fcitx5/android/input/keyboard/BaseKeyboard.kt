@@ -1,4 +1,4 @@
-/*
+﻿/*
  * SPDX-License-Identifier: LGPL-2.1-or-later
  * SPDX-FileCopyrightText: Copyright 2021-2025 Fcitx5 for Android Contributors
  */
@@ -134,38 +134,15 @@ abstract class BaseKeyboard(
         val editor: org.fcitx.fcitx5.android.input.EditorSessionTracker.Token?
     )
 
-    /**
-     * 「落字」上屏特效的注册回调句柄。detach 时用它精确注销自己注册的监听，
-     * 避免误伤同窗口里的其它键盘实例（TextKeyboard / NumberKeyboard 会互相切换）。
-     */
-    private var commitTextEffectListener: ((String) -> Unit)? = null
-
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         syncStickyModifierController()
         refreshStickyModifierAppearance()
-        // 「落字」上屏特效：注册上屏回调。lambda 每次读取 keyEffectView 字段，
-        // 因此 reloadLayout 重建特效层后仍指向最新实例。
-        // 语音等 provider 可能在后台线程上屏，统一 post 到主线程再绘制。
-        // 触发前先 refreshEffectPrefs()：设置页刚打开的开关必须立刻生效，
-        // 不能依赖建键盘时定格的状态。
-        commitTextEffectListener?.let { getService()?.onCommitTextForEffectListeners?.remove(it) }
-        val listener: (String) -> Unit = { text ->
-            post {
-                refreshEffectPrefs()
-                keyEffectView?.onCommitText(text)
-            }
-        }
-        commitTextEffectListener = listener
-        getService()?.onCommitTextForEffectListeners?.add(listener)
         // 官方 e93ee0f：转屏后重建复用键盘以应用新方向的分体参数
         if (resources.configuration.orientation != layoutOrientation) postSplitReload()
     }
 
     override fun onDetachedFromWindow() {
-        // 注销上屏回调，避免键盘移除后仍持有本 View。
-        commitTextEffectListener?.let { getService()?.onCommitTextForEffectListeners?.remove(it) }
-        commitTextEffectListener = null
         observedStickyModifierController?.removeListener(stickyModifierChangeListener)
         observedStickyModifierController = null
         previewMacroInput.cancelAll()
@@ -488,12 +465,17 @@ abstract class BaseKeyboard(
     private val disabledSwipeThreshold = dp(800f)
 
     private val bounds = Rect()
+    /**
+     * 「指尖生花」按键特效：触发时实时读偏好并经 InputView 绘制（键盘由窗口缓存复用，
+     * 不在这里定格开关状态）。
+     *
+     * 必须声明在 init 块之前：首次 reloadLayout() 在 init 里执行，
+     * 晚于此处初始化会给 KeyView 赋上 null 回调，导致特效整套失效。
+     */
+    private val keyEffectRequest: (KeyView) -> Unit = { key ->
+        if (ThemeManager.prefs.keyEffectEnabled.getValue()) getService()?.inputView?.showKeyEffect(key)
+    }
     private lateinit var keyRows: List<ConstraintLayout>
-    // 「指尖生花」按键特效层：默认关闭时不创建
-    private var keyEffectView: KeyEffectView? = null
-    // 特效中心换算用的窗口坐标缓冲区：按键与特效层各取一次，避免每次点击分配数组。
-    private val keyRippleLocation = IntArray(2)
-    private val keyRippleOriginLocation = IntArray(2)
     private var rowHeightPercents: List<Float> = emptyList()
     private var horizontalGapScale = 1f
     private var composing = false
@@ -780,12 +762,6 @@ abstract class BaseKeyboard(
         auxBarCustomRowHeights = emptyList()
         auxBarKeyAdapter = null
         mainGridContainer = null
-        // 特效层必须无条件创建：键盘实例由 KeyboardWindow 缓存复用，reloadLayout() 只在首次创建时跑一次；
-        // 开关状态在触发时实时从偏好读取（见 refreshEffectPrefs / requestKeyEffect）。
-        keyEffectView = KeyEffectView(context).also { effectView ->
-            refreshEffectPrefs()
-            add(effectView, lParams(matchParent, matchParent))
-        }
         spaceKeys.clear()
         // Drop queued recreations *before* releasing touch targets: that release flushes the
         // queue, and the rows about to be rebuilt (or re-registered) supersede it anyway —
@@ -902,7 +878,7 @@ abstract class BaseKeyboard(
                         keyView.themeKeyAddress = "$themeKeyGroup/aux/${index + 1}"
                         applyConfiguredFonts(keyView)
                         // 辅助栏按键与主键盘按键共用同一套按键特效触发逻辑
-                        keyView.onKeyEffectRequest = { view, _, _ -> requestKeyEffect(view) }
+                        keyView.onKeyEffectRequest = keyEffectRequest
                     }
                 }
             )
@@ -1066,9 +1042,6 @@ abstract class BaseKeyboard(
             }
         }
 
-        // 所有按键行、辅助栏均已 addView，此时把特效层提到最上层（Z 序最后）：
-        // 粒子绘制在键帽之上，同时它不消费触摸，点击照常落到下面的按键。
-        keyEffectView?.bringToFront()
         refreshStickyModifierAppearance()
         Logx.i(LogTag.ColdStart,
             "${javaClass.simpleName}.reloadLayout rows=${keyRows.size} " +
@@ -1531,7 +1504,7 @@ abstract class BaseKeyboard(
         clipChildren = false
         clipToPadding = false
         keyViews.forEach { keyView ->
-            keyView.onKeyEffectRequest = { view, _, _ -> requestKeyEffect(view) }
+            keyView.onKeyEffectRequest = keyEffectRequest
         }
         if (row.isEmpty()) return@constraintLayout
         val gap = splitGapPercent()
@@ -1751,7 +1724,7 @@ abstract class BaseKeyboard(
         clipChildren = false
         clipToPadding = false
         keyViews.forEach { keyView ->
-            keyView.onKeyEffectRequest = { view, _, _ -> requestKeyEffect(view) }
+            keyView.onKeyEffectRequest = keyEffectRequest
         }
         var totalWidth = 0f
         keyViews.forEachIndexed { index, view ->
@@ -1793,102 +1766,6 @@ abstract class BaseKeyboard(
                 layoutMarginRight = free / (row.last().appearance.percentWidth + free)
             }
         }
-    }
-
-    /**
-     * 用户在设置里填写的 ARGB 十六进制光效色。
-     *
-     * 留空时返回一个随机生成的颜色（见 [randomEffectColor]），格式非法时回退主题色。
-     */
-    private fun effectCustomColor(): Int? {
-        val prefs = ThemeManager.prefs
-        if (!prefs.keyEffectCustomColorEnabled.getValue()) return null
-        val text = prefs.keyEffectCustomColor.getValue().trim()
-        if (text.isEmpty()) return randomEffectColor()
-        return try {
-            Color.parseColor(text)
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-    }
-
-    /**
-     * 稍低饱和度 + 高亮度 + 随机色相：得到明亮活泼但不刺眼的颜色。
-     *
-     * 饱和度固定 0.55、明度固定 1.0，只有色相随机，**每次调用都换色**，
-     * 因此每次按键触发特效时的光效颜色都不同。
-     */
-    private fun randomEffectColor(): Int =
-        Color.HSVToColor(floatArrayOf(kotlin.random.Random.nextFloat() * 360f, 0.55f, 1f))
-
-    /**
-     * 指尖生花：和水波纹共用窗口坐标换算，但由独立回调触发，不依赖水波纹开关。
-     */
-    /**
-     * 从偏好刷新特效层状态。
-     *
-     * 必须在每次触发特效前调用：键盘实例是缓存复用的，设置页改开关不会重建键盘，
-     * 只有实时读取才能让「刚打开的开关」立刻生效。
-     */
-    private fun refreshEffectPrefs() {
-        val effectView = keyEffectView ?: return
-        val effectPrefs = ThemeManager.prefs
-        // 按键特效总开关关闭时，样式一律视为关闭，避免只关开关却仍有粒子冒出。
-        effectView.style = if (effectPrefs.keyEffectEnabled.getValue()) {
-            effectPrefs.keyEffectStyle.getValue()
-        } else {
-            KeyEffectStyle.OFF
-        }
-        effectView.landedEnabled = effectPrefs.landedEffectEnabled.getValue()
-        effectView.landedDirection = effectPrefs.landedEffectDirection.getValue()
-        effectView.landedSizeFactor = effectPrefs.landedEffectSize.getValue() / 100f
-        effectView.landedSpeedFactor = effectPrefs.landedEffectSpeed.getValue() / 100f
-        // 三类字符是否参与落字特效（虎壳 PC 版同样分类逻辑的移植）
-        effectView.landedAllowHan = effectPrefs.landedAllowHan.getValue()
-        effectView.landedAllowAlpha = effectPrefs.landedAllowAlpha.getValue()
-        effectView.landedAllowSymbol = effectPrefs.landedAllowSymbol.getValue()
-
-        effectView.setSpeed(effectPrefs.keyEffectSpeed.getValue() / 100f)
-        effectView.setDensity(effectPrefs.keyEffectDensity.getValue() / 100f)
-        val customEffectColor = effectCustomColor()
-        effectView.accentColor = (customEffectColor ?: theme.accentKeyBackgroundColor).let {
-            android.graphics.Color.argb(
-                255,
-                android.graphics.Color.red(it),
-                android.graphics.Color.green(it),
-                android.graphics.Color.blue(it)
-            )
-        }
-    }
-
-    private fun requestKeyEffect(view: View) {
-        refreshEffectPrefs()
-        val effectView = keyEffectView ?: return
-        val cx: Float
-        val cy: Float
-        if (view.isAttachedToWindow && effectView.isAttachedToWindow) {
-            view.getLocationInWindow(keyRippleLocation)
-            effectView.getLocationInWindow(keyRippleOriginLocation)
-            cx = (keyRippleLocation[0] - keyRippleOriginLocation[0]).toFloat()
-            cy = (keyRippleLocation[1] - keyRippleOriginLocation[1]).toFloat()
-        } else {
-            var x = 0f
-            var y = 0f
-            var node: View? = view
-            while (node != null && node !== effectView) {
-                x += node.x
-                y += node.y
-                node = node.parent as? View
-            }
-            cx = x
-            cy = y
-        }
-        effectView.onKeyHit(
-            cx + view.width * 0.5f,
-            cy + view.height * 0.5f,
-            view.width.toFloat(),
-            view.height.toFloat()
-        )
     }
 
     private var currentTextScale = 1.0f
@@ -2479,7 +2356,7 @@ abstract class BaseKeyboard(
         newView.id = oldView.id
         newView.tag = oldView.tag
         // Preserve key effect request callback on recreated view
-        newView.onKeyEffectRequest = { view, _, _ -> requestKeyEffect(view) }
+        newView.onKeyEffectRequest = keyEffectRequest
         parent.removeViewAt(index)
         if (copiedLayoutParams != null) {
             parent.addView(newView, index, copiedLayoutParams)
@@ -4141,7 +4018,14 @@ abstract class BaseKeyboard(
         val key = resolveMacroKey(code)
         val service = macro.service
         val editor = macro.editor
-        if (service != null && editor != null && key.keyCode >= 0) {
+        // 大写字母宏（自定义布局里 fcitx:"A" 这样单键 tap）的 Shift 只是「大小写」语义，
+        // 用 Virtual|Shift state 就能表达，与 AlphabetKey 走同一条 Virtual keysym 路径。
+        // 若走下面的物理模拟会额外发一个独立 Shift_L 单敲：Rime 的 ascii_composer /
+        // tiger_sentence_ascii 在 Shift_L 松手时翻转 ascii_mode，于是 CapsKey 锁定后打
+        // A/X/C/V 这类宏键会随机把中文切成 ascii（时序决定字母 down 是否先清掉 shift_key_pressed_）。
+        // 因此字母 shift 一律走 Virtual 分支，绝不产生独立 Shift 物理键。
+        val letterShift = key.shift && code.length == 1 && code[0].isLetter()
+        if (service != null && editor != null && key.keyCode >= 0 && !letterShift) {
             // Capture the mode once for both halves; modifiers or focus can change before UP.
             val virtualDigit = allowVirtualDigit && !key.shift && service.useVirtualNumpadDigitForMacroTap(key.keyCode)
             fun send(keyCode: Int, scanCode: Int, virtualMacroKey: Boolean = false) {
@@ -4152,6 +4036,26 @@ abstract class BaseKeyboard(
             }
             if (key.shift) send(shiftKeyCode, shiftScanCode)
             send(key.keyCode, key.scanCode, virtualDigit)
+        } else if (letterShift) {
+            // 大写字母宏走 Virtual keysym：发大写字母 + Virtual|Shift state，交给 Rime 组成候选。
+            // 直接投递给 listener，不经过 dispatchMacroKeyAction/onAction 的 CapsState 改写——
+            // 否则 CapsState.None 分支会把大写 act 再小写化，CapsState.Lock 又会重复修饰。
+            press.send(
+                down = {
+                    keyActionListener?.onKeyAction(
+                        KeyAction.FcitxKeyAction(code.uppercase(), key.scanCode, key.states, up = false),
+                        KeyActionListener.Source.Keyboard
+                    )
+                },
+                up = {
+                    if (macro.execution.isCurrent) {
+                        keyActionListener?.onKeyAction(
+                            KeyAction.FcitxKeyAction(code.uppercase(), key.scanCode, key.states, up = true),
+                            KeyActionListener.Source.Keyboard
+                        )
+                    }
+                }
+            )
         } else {
             press.send(
                 down = { dispatchMacroKeyAction(KeyAction.FcitxKeyAction(key.action, key.scanCode, key.states, up = false)) },
@@ -4170,9 +4074,16 @@ abstract class BaseKeyboard(
             // Explicit Up can also release a key held by another input source.
             val key = resolveMacroKey(code)
             val service = macro.service
-            if (service != null && key.keyCode >= 0) {
+            // 与 sendFcitxKeyDown 对称：大写字母宏的 Shift 走 Virtual keysym，不发独立 Shift 物理键。
+            val letterShift = key.shift && code.length == 1 && code[0].isLetter()
+            if (service != null && key.keyCode >= 0 && !letterShift) {
                 service.sendSimulatedKeyEvent(key.keyCode, key.scanCode, KeyEvent.ACTION_UP, fromMacro = true)
                 if (key.shift) service.sendSimulatedKeyEvent(shiftKeyCode, shiftScanCode, KeyEvent.ACTION_UP, fromMacro = true)
+            } else if (letterShift) {
+                keyActionListener?.onKeyAction(
+                    KeyAction.FcitxKeyAction(code.uppercase(), key.scanCode, key.states, up = true),
+                    KeyActionListener.Source.Keyboard
+                )
             } else dispatchMacroKeyAction(KeyAction.FcitxKeyAction(key.action, key.scanCode, key.states, up = true))
         }
     }

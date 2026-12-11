@@ -300,6 +300,8 @@
     <string name="theme_bundle_imported">已导入主题集「%1$s」</string>
     <string name="theme_bundle_imported_reused">已复用已有主题集「%1$s」</string>
     <string name="theme_file_operation_error">%1$s：%2$s</string>
+    <string name="theme_pair_invalid_name">皮肤对名称无效，请缩短名称或移除斜杠、冒号等字符</string>
+    <string name="theme_pair_save_failed">无法配对皮肤：%1$s</string>
     <string name="theme_import_file_unreadable">无法读取主题文件</string>
     <string name="theme_zip_imported">已导入主题「%1$s」</string>
     <string name="theme_fixed_appearance">固定皮肤亮暗</string>
@@ -357,6 +359,8 @@
     <string name="keyboard_bottom_padding">键盘底部边距</string>
     <string name="keyboard_side_padding">键盘两侧边距</string>
     <string name="toolbar_height_percent">工具栏大小</string>
+    <string name="toolbar_candidate_animation">工具栏与候选栏切换动画</string>
+    <string name="toolbar_candidate_animation_summary">在工具栏和候选栏之间滑动切换。「禁用动画」开启时立即切换。</string>
     <string name="physical_keyboard_horizontal_candidate_bar">物理键盘使用水平候选栏</string>
     <string name="physical_keyboard_horizontal_candidate_bar_summary">使用物理键盘输入时，在底部显示 Kawaii 栏和水平候选栏</string>
     <string name="clipboard_suggestion">显示剪贴板提示</string>
@@ -691,12 +695,6 @@
     <string name="candidate_highlight_radius">候选项高亮圆角半径</string>
     <string name="highlight_first_candidate">默认高亮第一个候选</string>
     <string name="highlight_first_candidate_summary">未移动选择时，为默认选中的第一个候选显示高亮底色</string>
-    <string name="show_candidate_index_badge">显示候选项序号角标</string>
-    <string name="candidate_index_badge_position">候选项序号角标位置</string>
-    <string name="candidate_index_badge_content">候选项序号角标内容</string>
-    <string name="candidate_index_badge_content_sequence_one_based">栏内序号（从 1 起）</string>
-    <string name="candidate_index_badge_content_sequence_zero_based">栏内序号（从 0 起）</string>
-    <string name="candidate_index_badge_content_engine_label">跟随方案选词标签</string>
     <string name="candidates_window_min_width">候选窗口最小宽度</string>
     <string name="candidates_window_padding">候选窗口边距</string>
     <string name="horizontal_candidate_overflow_scroll">长候选词横向滚动</string>
@@ -1420,7 +1418,6 @@
     <string name="key_effect_off">关闭</string>
     <string name="key_effect_finger_flower">指尖生花</string>
     <string name="key_effect_stardust">星尘</string>
-    <string name="key_effect_ink_wash">水墨</string>
     <string name="key_effect_splash">水花</string>
     <string name="key_effect_ripple">涟漪</string>
     <string name="key_effect_twinkle">零零星星</string>
@@ -1450,7 +1447,7 @@
     <string name="space_cursor_step_dp">光标滑动灵敏度</string>
     <string name="space_cursor_four_direction">光标四向移动</string>
     <string name="candidate_jelly_enabled">候选窗展开动效</string>
-    <string name="candidate_jelly_enabled_summary">候选窗口弹出时做一次柔性形变回弹</string>
+    <string name="candidate_jelly_enabled_summary">候选窗口弹出时做一次柔性形变回弹（默认关闭）</string>
     <string name="candidate_jelly_move_enabled">候选窗位移动效</string>
     <string name="candidate_jelly_move_enabled_summary">候选窗跟随光标移动时按方向做柔性形变（默认关闭）</string>
     <string name="candidate_jelly_strength">形变强度</string>

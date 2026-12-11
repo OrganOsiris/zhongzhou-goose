@@ -70,6 +70,9 @@ private class HitBatch(
     /** trail 样式的轨迹链：多次按键的曲线段依次拼接，null = 普通批次 */
     var chain: TrailChain? = null
 
+    /** trail 当前配色：每次追加轨迹段时更新，龙身按它派生深浅色 */
+    var tint: Int = Color.WHITE
+
     /** trail 龙头已沿链走过的弧长（px） */
     var headDist = 0f
 
@@ -186,6 +189,18 @@ private class TrailChain {
         return idx
     }
 
+    /** Rebase distances and discard the same prefix from the caller's timing arrays. */
+    fun trimHistory(visibleTail: Float, maxSegments: Int): Pair<Int, Float> {
+        val count = maxOf(locate(visibleTail), segments.size - maxSegments)
+        if (count == 0) return 0 to 0f
+        val offset = starts[count]
+        segments.subList(0, count).clear()
+        starts.subList(0, count).clear()
+        for (i in starts.indices) starts[i] -= offset
+        length -= offset
+        return count to offset
+    }
+
     fun pointAt(dist: Float, out: FloatArray) {
         val d = dist.coerceIn(0f, length)
         val i = locate(d)
@@ -204,7 +219,7 @@ private class TrailChain {
  * 「落字」上屏特效的单个文字粒子：每个上屏汉字对应一个。
  */
 private data class LandedParticle(
-    val ch: Char,
+    val glyph: String,
     val x: Float,
     val y: Float,
     val vx: Float,
@@ -234,6 +249,8 @@ class KeyEffectView @JvmOverloads constructor(
         // View 默认 clickable/focusable 均为 false，这里显式声明避免以后被主题代码改动。
         isClickable = false
         isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = INVISIBLE
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -273,16 +290,6 @@ class KeyEffectView @JvmOverloads constructor(
     /** 当前生效样式，由外部（偏好设置）设置。 */
     var style: KeyEffectStyle = KeyEffectStyle.OFF
 
-    /**
-     * 「落字」上屏特效开关，独立于按键特效。
-     *
-     * 注意：这里由外部在**每次绘制/触发时**重新读取偏好，而不是在 View 创建时定格。
-     * 原因：键盘实例由 KeyboardWindow 缓存复用，只在首次创建时跑 reloadLayout()；
-     * 用户在设置里打开开关后并不会触发键盘重建，若把开关定格在创建时，
-     * 特效层会永久处于「关闭」状态，用户表现为「开关打开但完全看不到效果」。
-     */
-    var landedEnabled: Boolean = false
-
     /** 「落字」飘散方向，默认向上。 */
     var landedDirection: LandedDirection = LandedDirection.UP
 
@@ -292,27 +299,13 @@ class KeyEffectView @JvmOverloads constructor(
      */
     var landedSizeFactor: Float = 1.0f
 
-    /**
-     * 「落字」速度倍率。1f 为基准，越大飘得越远、存活越短。
-     */
+    /** 「落字」速度倍率。增大时在更短的时间内走完同一段距离。 */
     var landedSpeedFactor: Float = 1.0f
-
-    /**
-     * 「落字」面积倍率。1f = 仅键盘区域；2f+ 扩展到键盘上方。
-     * 用于决定粒子起点散布范围和速度衰减。
-     */
-    var landedAreaFactor: Float = 1.0f
 
     /** 三类字符是否参与落字特效。默认全开，保持老用户行为不变。 */
     var landedAllowHan: Boolean = true      // 汉字（CJK）
     var landedAllowAlpha: Boolean = true    // 英文字母/数字
     var landedAllowSymbol: Boolean = true   // 符号/标点/各类特殊字符
-
-    /** 键盘原始高度（未扩展前），用于计算粒子向上能飞多远。 */
-    var keyboardHeightPx: Float = 0f
-
-    /** 屏幕总高度（IME Window 高度），用于扩展落字范围到全屏。 */
-    var screenHeightPx: Float = 0f
 
     /** 特效主色，跟随主题强调色。 */
     var accentColor: Int = Color.WHITE
@@ -406,6 +399,7 @@ class KeyEffectView @JvmOverloads constructor(
             originX, originY, originX, originY, keyUnit
         ).apply {
             chain = TrailChain().also { it.append(seg) }
+            tint = accentColor
             expireAt = Long.MAX_VALUE   // trail 的移除时刻由淡出进度决定
             // 首段计划：落键 + 起步延迟出发，TRAIL_TRAVEL_MS 走完
             segPlanStart.add(now + TRAIL_START_DELAY_MS)
@@ -438,8 +432,16 @@ class KeyEffectView @JvmOverloads constructor(
         batch.trailPrevY = batch.lastY
         batch.lastX = centerX
         batch.lastY = centerY
-        // 本次按键的键宽作为后续行进速度标尺
         batch.keyUnit = trailKeyUnit(keyWidth, keyHeight)
+        // 随机光效色时每次按键都换了主色，龙也随之整条换色
+        batch.tint = accentColor
+        val tail = (batch.headDist - batch.keyUnit * METEOR_TAIL_KEY_WIDTHS).coerceAtLeast(0f)
+        val (discarded, offset) = chain.trimHistory(tail, MAX_TRAIL_SEGMENTS)
+        if (discarded > 0) {
+            batch.segPlanStart.subList(0, discarded).clear()
+            batch.segPlanDur.subList(0, discarded).clear()
+            batch.headDist = (batch.headDist - offset).coerceAtLeast(0f)
+        }
         batch.reachEndAt = -1L
         batch.fadeStartAt = -1L
         batch.expireAt = Long.MAX_VALUE
@@ -502,64 +504,35 @@ class KeyEffectView @JvmOverloads constructor(
         return MeteorCurve(xs, ys, distances)
     }
 
-    /**
-     * 「落字」上屏入口：[text] 是本次上屏的文本。取其中的汉字（CJK 统一表意文字，
-     * 含基本区 U+4E00–U+9FFF 与扩展 A/B/C 区），逐字生成一个文字粒子，
-     * 从键盘中部沿 [landedDirection] 飘散并淡出。
-     *
-     * 与按键特效完全独立：即使 style == OFF，只要 landedEnabled 开启就会绘制。
-     */
+    /** Generate a bounded sample of glyphs from an accepted editor commit. */
     fun onCommitText(text: String) {
-        if (!landedEnabled || width <= 0 || height <= 0) return
-        // 虎壳分类逻辑：Han（汉字）/ Alpha（字母数字）/ Symbol（符号标点）三类，
-        // 每类可独立勾选是否参与落字。过滤掉控制字符、空格、代理对（emoji）。
-        val chars = text.filter { ch ->
-            when (classifyChar(ch)) {
-                CharCategory.Han -> landedAllowHan
-                CharCategory.Alpha -> landedAllowAlpha
-                CharCategory.Symbol -> landedAllowSymbol
-                CharCategory.None -> false
-            }
-        }
-        if (chars.isEmpty()) return
+        if (width <= 0 || height <= 0) return
+        val glyphs = landedGlyphs(text)
+        if (glyphs.isEmpty()) return
         val now = SystemClock.uptimeMillis()
-        // 落字用自己的速度倍率，不跟随按键特效的速度设置。
         val sp = landedSpeedFactor.coerceIn(0.3f, 3f)
         val life = (LANDED_LIFE_MS / sp).toLong()
-        val r = Random(now.toInt() xor text.hashCode())
-        // 字号：基准为键盘高度 11%，再乘用户设定的倍率。
-        val kbH = keyboardHeightPx.takeIf { it > 0 } ?: height.toFloat()
+        val r = Random(now.toInt() xor glyphs.first().hashCode())
+        val kbH = height.toFloat()
         val size = (kbH * 0.11f * landedSizeFactor.coerceIn(0.4f, 2f)).coerceIn(20f, 160f)
-
-        // 面积倍率：决定落字在垂直方向能飞多远。
-        // 1f = 仅键盘内（上限 kbH）；2f = 能飞到 2 倍键盘高度（即键盘上方整个屏幕）
-        val areaF = landedAreaFactor.coerceIn(1f, 5f)
-
-        // 起点：水平铺开，Y 根据键盘高度和面积算。
-        // KeyEffectView 可能被向上扩展（height > kbH），BaseKeyboard 顶部在 canvas 内的偏移 = height - kbH
-        val kbTopInCanvasY = (height - kbH).coerceAtLeast(0f)
-        // 键盘中部偏上（相对 BaseKeyboard）
-        val originY = kbTopInCanvasY + kbH * 0.55f
-        // 水平起点：View 中央（12-01 落字字符类别改动漏删了这一行定义，补回修复编译）
+        val originY = kbH * 0.55f
         val originX = width * 0.5f
-        // 水平散布始终基于 View 宽度
         val spreadX = width * 0.34f
-        // 速度的垂直分量 = 键盘高度的 55%（基准）× 面积倍率（飞得更远）
-        val speed = kbH * 0.55f * areaF / sp
+        val travel = kbH * 0.55f
 
-        val particles = chars.map { ch ->
+        val particles = glyphs.map { glyph ->
             val baseX = originX + (r.nextFloat() - 0.5f) * spreadX
             val baseY = originY + (r.nextFloat() - 0.5f) * kbH * 0.10f
             // 沿主方向给速度，垂直方向加一点随机抖动，形成自然飘散。
-            val jitter = (r.nextFloat() - 0.5f) * speed * 0.42f
+            val jitter = (r.nextFloat() - 0.5f) * travel * 0.42f
             val (vx, vy) = when (landedDirection) {
-                LandedDirection.UP -> jitter to -speed * (0.7f + r.nextFloat() * 0.5f)
-                LandedDirection.DOWN -> jitter to speed * (0.7f + r.nextFloat() * 0.5f)
-                LandedDirection.LEFT -> -speed * (0.7f + r.nextFloat() * 0.5f) to jitter
-                LandedDirection.RIGHT -> speed * (0.7f + r.nextFloat() * 0.5f) to jitter
+                LandedDirection.UP -> jitter to -travel * (0.7f + r.nextFloat() * 0.5f)
+                LandedDirection.DOWN -> jitter to travel * (0.7f + r.nextFloat() * 0.5f)
+                LandedDirection.LEFT -> -travel * (0.7f + r.nextFloat() * 0.5f) to jitter
+                LandedDirection.RIGHT -> travel * (0.7f + r.nextFloat() * 0.5f) to jitter
             }
             LandedParticle(
-                ch = ch,
+                glyph = glyph,
                 x = baseX,
                 y = baseY,
                 vx = vx,
@@ -607,7 +580,7 @@ class KeyEffectView @JvmOverloads constructor(
             }
 
             KeyEffectStyle.STARDUST -> {
-                // 星尘：细小的点向上飘散
+                // 星尘：稍大的星点向上飘散（半径 0.03~0.07 × scale，比原先的 0.02~0.05 明显一点）
                 val count = (16 * density).toInt()
                 (0 until count).map {
                     p(
@@ -615,18 +588,8 @@ class KeyEffectView @JvmOverloads constructor(
                         cy + (r.nextFloat() - 0.5f) * kh,
                         (r.nextFloat() - 0.5f) * scale * 0.5f,
                         -scale * (0.3f + r.nextFloat() * 0.7f),
-                        scale * (0.02f + r.nextFloat() * 0.03f)
+                        scale * (0.03f + r.nextFloat() * 0.04f)
                     )
-                }
-            }
-
-            KeyEffectStyle.INK_WASH -> {
-                // 水墨：几团缓慢扩散的淡墨
-                val count = (5 * density).toInt()
-                (0 until count).map { i ->
-                    val a = i / count.toFloat() * 2f * PI_F
-                    p(cx, cy, cos(a.toDouble()).toFloat() * scale * 0.25f, sin(a.toDouble()).toFloat() * scale * 0.25f,
-                        scale * (0.20f + r.nextFloat() * 0.15f), lifeMul = 1.5f)
                 }
             }
 
@@ -683,7 +646,8 @@ class KeyEffectView @JvmOverloads constructor(
     }
 
     private fun scheduleFrame() {
-        if (frameScheduled) return
+        if (frameScheduled || !isAttachedToWindow) return
+        visibility = VISIBLE
         frameScheduled = true
         Choreographer.getInstance().postFrameCallback(this)
     }
@@ -710,8 +674,12 @@ class KeyEffectView @JvmOverloads constructor(
             val batch = landedIter.next()
             if (now - batch.bornAt >= batch.durationMs) landedIter.remove() else alive = true
         }
-        invalidate()
-        if (alive) scheduleFrame()
+        if (alive) {
+            invalidate()
+            scheduleFrame()
+        } else {
+            visibility = INVISIBLE
+        }
     }
 
     /**
@@ -787,7 +755,6 @@ class KeyEffectView @JvmOverloads constructor(
                         KeyEffectStyle.RIPPLE -> drawRipple(canvas, batch, t, alpha)
                         KeyEffectStyle.TWINKLE -> drawTwinkle(canvas, batch, t, alpha)
                         KeyEffectStyle.HEARTBEAT -> drawHearts(canvas, batch, t, alpha)
-                        KeyEffectStyle.INK_WASH -> drawInk(canvas, batch, t, alpha)
                         else -> drawParticles(canvas, batch, t, alpha)
                     }
                 }
@@ -822,7 +789,7 @@ class KeyEffectView @JvmOverloads constructor(
             canvas.save()
             canvas.translate(x, y)
             canvas.rotate((p.angle + p.spin * t * 100f).toDegrees())
-            canvas.drawText(p.ch.toString(), 0f, paint.textSize * 0.35f, paint)
+            canvas.drawText(p.glyph, 0f, paint.textSize * 0.35f, paint)
             canvas.restore()
         }
     }
@@ -898,15 +865,6 @@ class KeyEffectView @JvmOverloads constructor(
             wavePath.lineTo(x, y + s)
             wavePath.close()
             canvas.drawPath(wavePath, paint)
-        }
-    }
-
-    private fun drawInk(canvas: Canvas, batch: HitBatch, t: Float, alpha: Int) {
-        paint.style = Paint.Style.FILL
-        for (p in batch.particles) {
-            val (x, y) = particlePos(p, t)
-            paint.color = colorAlpha(p.color, (alpha * 0.45f).toInt().coerceIn(0, 255))
-            canvas.drawCircle(x, y, p.size * (0.5f + t), paint)
         }
     }
 
@@ -986,7 +944,7 @@ class KeyEffectView @JvmOverloads constructor(
         val tailDist = (headDist - batch.keyUnit * METEOR_TAIL_KEY_WIDTHS).coerceAtLeast(0f)
         if (headDist - tailDist < 1f) return
 
-        drawDragon(canvas, chain, tailDist, headDist, p, (255f * fade).toInt().coerceIn(0, 255))
+        drawDragon(canvas, chain, tailDist, headDist, p, batch.tint, fade)
     }
 
     /**
@@ -998,12 +956,23 @@ class KeyEffectView @JvmOverloads constructor(
         tailDist: Float,
         headDist: Float,
         p: Particle,
-        alpha: Int
+        tint: Int,
+        fade: Float
     ) {
+        // 淡出统一走 Paint 级 alpha（Skia 合成阶段一次相乘）：
+        // 渐变各 stop 的颜色保持固定不透明，避免把 fade 混进每个 stop 后，
+        // 低 alpha 段预乘插值放大误差、把暗色拉亮（临消失闪一下）的怪现象。
+        val drawAlpha = (255f * fade).toInt().coerceIn(0, 255)
+        paint.alpha = drawAlpha
+        strokePaint.alpha = drawAlpha
         val bodyLength = headDist - tailDist
         val steps = (bodyLength / DRAGON_SAMPLE_STEP_PX).toInt().coerceIn(10, MAX_DRAGON_SAMPLES - 1)
         val maxWidth = (p.size * 0.5f).coerceAtLeast(3.5f)
         val phase = (p.bornAt % 1000L) / 1000f * TWO_PI
+        // 由当前主色派生同色系的深/浅/鬃毛色，随机光效时整条龙跟着换色
+        val deepTone = shade(tint, 0.62f)
+        val lightTone = shade(tint, 1.18f, 0.72f)
+        val maneTone = shade(tint, 1.05f, 0.95f, 18f)
 
         // 沿曲线等距采样中心线、法线与宽度（尾尖收拢，颈部最粗）
         for (i in 0..steps) {
@@ -1041,8 +1010,8 @@ class KeyEffectView @JvmOverloads constructor(
         strokePaint.strokeWidth = maxWidth * 2.6f
         strokePaint.shader = LinearGradient(
             scratchTail[0], scratchTail[1], scratchHead[0], scratchHead[1],
-            colorAlpha(p.color, 0),
-            colorAlpha(p.color, (alpha * 0.22f).toInt().coerceIn(0, 255)),
+            colorAlpha(tint, 0),
+            colorAlpha(tint, 56),
             Shader.TileMode.CLAMP
         )
         canvas.drawPath(dragonDetailPath, strokePaint)
@@ -1070,9 +1039,9 @@ class KeyEffectView @JvmOverloads constructor(
         paint.shader = LinearGradient(
             scratchTail[0], scratchTail[1], scratchHead[0], scratchHead[1],
             intArrayOf(
-                colorAlpha(GOLD_DEEP, 0),
-                colorAlpha(GOLD, alpha),
-                colorAlpha(GOLD_LIGHT, alpha)
+                colorAlpha(deepTone, 0),
+                colorAlpha(tint, 255),
+                colorAlpha(lightTone, 255)
             ),
             floatArrayOf(0f, 0.72f, 1f),
             Shader.TileMode.CLAMP
@@ -1100,7 +1069,7 @@ class KeyEffectView @JvmOverloads constructor(
             dragonDetailPath.close()
             i += spikeStep
         }
-        paint.color = colorAlpha(MANE, (alpha * 0.85f).toInt().coerceIn(0, 255))
+        paint.color = colorAlpha(maneTone, 217)
         canvas.drawPath(dragonDetailPath, paint)
 
         // 龙头（鬃毛、角、须、眼）
@@ -1110,13 +1079,24 @@ class KeyEffectView @JvmOverloads constructor(
             scratchHead[0], scratchHead[1],
             scratchPoint[0], scratchPoint[1],
             max(9f, p.size * 0.62f),
-            alpha
+            tint
         )
+
+        // 复位 Paint alpha，避免残留到同帧后续的落字或其它批次绘制
+        paint.alpha = 255
+        strokePaint.alpha = 255
     }
 
     /**
-     * 龙头：长吻、张口、后掠双角、飘须与眼睛，按前进方向旋转。
-     * 局部坐标以头中心为原点，+x 为前进方向，单位长度乘以 [s]。
+     * 龙头：宽额、隆鼻、分叉鹿角、张口露獠牙，按前进方向旋转。
+     *
+     * 造型参考国画龙头的经典结构（「角似鹿、头似牛、吻似鳄、眼似虎」）：
+     * 1) 角是分叉的鹿角，不是两根光滑长须 —— 这是与虾头拉开距离的关键；
+     * 2) 鼻梁由三段圆弧鼓起并带鼻孔，吻部宽厚而不是细尖的管状；
+     * 3) 上颌伸出獠牙、下颌独立成块，嘴微张；
+     * 4) 粗眉压住虎眼，尖耳与鬃毛在角根后方。
+     *
+     * 局部坐标以头中心为原点，+x 为前进方向，y 向下，单位长度乘以 [s]。
      */
     private fun drawDragonHead(
         canvas: Canvas,
@@ -1125,94 +1105,189 @@ class KeyEffectView @JvmOverloads constructor(
         tx: Float,
         ty: Float,
         s: Float,
-        alpha: Int
+        tint: Int
     ) {
         canvas.save()
         canvas.translate(x, y)
         canvas.rotate(atan2(ty, tx) * 180f / PI_F)
 
+        val deepTone = shade(tint, 0.62f)
+        val lightTone = shade(tint, 1.18f, 0.72f)
+        val maneTone = shade(tint, 1.05f, 0.95f, 18f)
+        val mouthTone = shade(tint, 0.34f, 1.1f)
+
         paint.shader = null
         paint.style = Paint.Style.FILL
 
-        // 鬃毛：头后三簇火焰
+        // 1. 鬃毛：角根与头后向后飘的火焰簇，先画以垫底
         dragonDetailPath.reset()
-        dragonDetailPath.moveTo(-0.62f * s, -0.42f * s)
-        dragonDetailPath.quadTo(-1.45f * s, -0.62f * s, -0.85f * s, 0.02f * s)
-        dragonDetailPath.quadTo(-1.70f * s, 0.18f * s, -0.80f * s, 0.38f * s)
-        dragonDetailPath.quadTo(-1.35f * s, 0.72f * s, -0.55f * s, 0.62f * s)
+        dragonDetailPath.moveTo(-0.55f * s, -0.52f * s)
+        dragonDetailPath.quadTo(-1.30f * s, -0.72f * s, -1.00f * s, -0.10f * s)
+        dragonDetailPath.quadTo(-1.65f * s, 0.06f * s, -0.88f * s, 0.22f * s)
+        dragonDetailPath.quadTo(-1.42f * s, 0.62f * s, -0.52f * s, 0.58f * s)
         dragonDetailPath.close()
-        paint.color = colorAlpha(MANE, (alpha * 0.8f).toInt().coerceIn(0, 255))
+        paint.color = colorAlpha(maneTone, 200)
         canvas.drawPath(dragonDetailPath, paint)
 
-        // 头骨：长吻 + 张开的嘴
-        dragonDetailPath.reset()
-        dragonDetailPath.moveTo(-0.85f * s, -0.38f * s)
-        dragonDetailPath.cubicTo(-0.55f * s, -0.92f * s, 0.30f * s, -0.90f * s, 0.66f * s, -0.48f * s)
-        dragonDetailPath.quadTo(1.25f * s, -0.28f * s, 1.58f * s, -0.02f * s)
-        dragonDetailPath.lineTo(1.18f * s, 0.06f * s)
-        dragonDetailPath.quadTo(0.94f * s, 0.00f * s, 0.82f * s, 0.10f * s)
-        dragonDetailPath.lineTo(1.22f * s, 0.40f * s)
-        dragonDetailPath.quadTo(0.42f * s, 0.72f * s, -0.10f * s, 0.50f * s)
-        dragonDetailPath.quadTo(-0.66f * s, 0.28f * s, -0.85f * s, -0.38f * s)
-        dragonDetailPath.close()
-        paint.color = colorAlpha(GOLD, alpha)
-        canvas.drawPath(dragonDetailPath, paint)
-
-        // 角：两支后掠的鹿角
+        // 2. 鹿角：两支主干各带分叉，像树枝而不像虾的长触须
         strokePaint.shader = null
         strokePaint.strokeCap = Paint.Cap.ROUND
-        strokePaint.strokeWidth = s * 0.15f
-        strokePaint.color = colorAlpha(GOLD_DEEP, alpha)
+        strokePaint.strokeWidth = s * 0.16f
+        strokePaint.color = colorAlpha(deepTone, 255)
         dragonDetailPath.reset()
-        dragonDetailPath.moveTo(0.16f * s, -0.66f * s)
-        dragonDetailPath.quadTo(-0.20f * s, -1.20f * s, -0.98f * s, -1.32f * s)
-        dragonDetailPath.moveTo(-0.02f * s, -0.72f * s)
-        dragonDetailPath.quadTo(-0.52f * s, -1.05f * s, -1.18f * s, -0.95f * s)
+        // 上角：主干后掠 + 两处分叉
+        dragonDetailPath.moveTo(0.10f * s, -0.62f * s)
+        dragonDetailPath.quadTo(-0.28f * s, -1.02f * s, -0.92f * s, -1.16f * s)
+        dragonDetailPath.moveTo(-0.28f * s, -0.93f * s)
+        dragonDetailPath.lineTo(-0.16f * s, -1.38f * s)
+        dragonDetailPath.moveTo(-0.62f * s, -1.08f * s)
+        dragonDetailPath.lineTo(-0.58f * s, -1.46f * s)
+        // 下角：靠后的一支 + 一处回勾分叉
+        dragonDetailPath.moveTo(-0.18f * s, -0.58f * s)
+        dragonDetailPath.quadTo(-0.62f * s, -0.84f * s, -1.18f * s, -0.84f * s)
+        dragonDetailPath.moveTo(-0.70f * s, -0.86f * s)
+        dragonDetailPath.lineTo(-0.84f * s, -1.20f * s)
         canvas.drawPath(dragonDetailPath, strokePaint)
 
-        // 龙须：向后飘的两根细须
-        strokePaint.strokeWidth = s * 0.06f
-        strokePaint.color = colorAlpha(GOLD_LIGHT, (alpha * 0.9f).toInt().coerceIn(0, 255))
+        // 3. 尖耳：角根后方的牛耳
         dragonDetailPath.reset()
-        dragonDetailPath.moveTo(1.26f * s, -0.06f * s)
-        dragonDetailPath.quadTo(0.30f * s, -0.46f * s, -0.60f * s, -0.70f * s)
-        dragonDetailPath.moveTo(1.16f * s, 0.28f * s)
-        dragonDetailPath.quadTo(0.26f * s, 0.56f * s, -0.70f * s, 0.66f * s)
+        dragonDetailPath.moveTo(-0.30f * s, -0.48f * s)
+        dragonDetailPath.quadTo(-0.72f * s, -0.72f * s, -0.88f * s, -0.44f * s)
+        dragonDetailPath.quadTo(-0.62f * s, -0.34f * s, -0.30f * s, -0.48f * s)
+        paint.color = colorAlpha(shade(tint, 0.82f), 255)
+        canvas.drawPath(dragonDetailPath, paint)
+
+        // 4. 口腔暗部与下颌：上下颌分开，嘴微张
+        dragonDetailPath.reset()
+        dragonDetailPath.moveTo(0.30f * s, 0.06f * s)
+        dragonDetailPath.quadTo(0.82f * s, 0.04f * s, 1.22f * s, 0.20f * s)
+        dragonDetailPath.quadTo(0.72f * s, 0.42f * s, 0.10f * s, 0.38f * s)
+        dragonDetailPath.close()
+        paint.color = colorAlpha(mouthTone, 255)
+        canvas.drawPath(dragonDetailPath, paint)
+
+        dragonDetailPath.reset()
+        dragonDetailPath.moveTo(-0.42f * s, 0.36f * s)
+        dragonDetailPath.quadTo(0.20f * s, 0.74f * s, 0.92f * s, 0.46f * s)
+        dragonDetailPath.quadTo(1.20f * s, 0.36f * s, 1.26f * s, 0.26f * s)
+        dragonDetailPath.quadTo(0.66f * s, 0.34f * s, 0.16f * s, 0.18f * s)
+        dragonDetailPath.quadTo(-0.20f * s, 0.16f * s, -0.42f * s, 0.36f * s)
+        dragonDetailPath.close()
+        paint.color = colorAlpha(shade(tint, 0.80f), 255)
+        canvas.drawPath(dragonDetailPath, paint)
+
+        // 5. 头骨：宽额 + 三段圆弧鼓起的牛鼻梁 + 厚上唇，不再收成细尖吻
+        dragonDetailPath.reset()
+        dragonDetailPath.moveTo(-0.72f * s, -0.40f * s)
+        dragonDetailPath.cubicTo(-0.50f * s, -0.88f * s, 0.26f * s, -0.92f * s, 0.68f * s, -0.62f * s)
+        dragonDetailPath.quadTo(0.94f * s, -0.58f * s, 1.02f * s, -0.38f * s)
+        dragonDetailPath.quadTo(1.20f * s, -0.30f * s, 1.24f * s, -0.12f * s)
+        dragonDetailPath.quadTo(1.26f * s, 0.02f * s, 1.12f * s, 0.04f * s)
+        dragonDetailPath.lineTo(0.62f * s, 0.04f * s)
+        dragonDetailPath.quadTo(0.20f * s, 0.20f * s, -0.20f * s, 0.16f * s)
+        dragonDetailPath.quadTo(-0.62f * s, 0.06f * s, -0.72f * s, -0.40f * s)
+        dragonDetailPath.close()
+        paint.color = colorAlpha(tint, 255)
+        canvas.drawPath(dragonDetailPath, paint)
+
+        // 6. 鼻孔：牛鼻的两处深色孔，明确区别于虾的尖额剑
+        paint.color = colorAlpha(deepTone, 235)
+        canvas.drawCircle(0.92f * s, -0.30f * s, 0.065f * s, paint)
+        canvas.drawCircle(1.13f * s, -0.18f * s, 0.05f * s, paint)
+
+        // 7. 獠牙：上颌前端两颗下探的尖牙
+        dragonDetailPath.reset()
+        dragonDetailPath.moveTo(1.02f * s, 0.02f * s)
+        dragonDetailPath.lineTo(1.10f * s, 0.30f * s)
+        dragonDetailPath.lineTo(0.94f * s, 0.06f * s)
+        dragonDetailPath.close()
+        dragonDetailPath.moveTo(0.66f * s, 0.04f * s)
+        dragonDetailPath.lineTo(0.72f * s, 0.24f * s)
+        dragonDetailPath.lineTo(0.58f * s, 0.06f * s)
+        dragonDetailPath.close()
+        paint.color = colorAlpha(Color.WHITE, 245)
+        canvas.drawPath(dragonDetailPath, paint)
+
+        // 8. 粗眉与虎眼：眉压眼，瞳孔旁留一点高光
+        strokePaint.strokeWidth = s * 0.11f
+        strokePaint.color = colorAlpha(deepTone, 255)
+        dragonDetailPath.reset()
+        dragonDetailPath.moveTo(0.14f * s, -0.50f * s)
+        dragonDetailPath.quadTo(0.42f * s, -0.66f * s, 0.66f * s, -0.46f * s)
         canvas.drawPath(dragonDetailPath, strokePaint)
 
-        // 眼睛
         paint.style = Paint.Style.FILL
-        paint.color = colorAlpha(Color.WHITE, alpha)
-        canvas.drawCircle(0.40f * s, -0.34f * s, 0.13f * s, paint)
-        paint.color = colorAlpha(PUPIL, alpha)
-        canvas.drawCircle(0.44f * s, -0.34f * s, 0.06f * s, paint)
+        paint.color = colorAlpha(Color.WHITE, 255)
+        canvas.drawCircle(0.42f * s, -0.32f * s, 0.15f * s, paint)
+        paint.color = colorAlpha(shade(tint, 0.22f), 255)
+        canvas.drawCircle(0.47f * s, -0.32f * s, 0.07f * s, paint)
+        paint.color = colorAlpha(Color.WHITE, 255)
+        canvas.drawCircle(0.44f * s, -0.36f * s, 0.025f * s, paint)
+
+        // 9. 龙须：从鼻孔旁生出向后飘，上须绕开眼睛走角下方
+        strokePaint.strokeWidth = s * 0.055f
+        strokePaint.color = colorAlpha(lightTone, 235)
+        dragonDetailPath.reset()
+        dragonDetailPath.moveTo(1.10f * s, -0.24f * s)
+        dragonDetailPath.quadTo(0.60f * s, -0.72f * s, -0.52f * s, -0.66f * s)
+        dragonDetailPath.moveTo(1.08f * s, 0.10f * s)
+        dragonDetailPath.quadTo(0.30f * s, 0.52f * s, -0.66f * s, 0.56f * s)
+        canvas.drawPath(dragonDetailPath, strokePaint)
 
         canvas.restore()
     }
 
     private fun Float.toDegrees(): Float = (this * 180f / PI_F)
 
-    /** 落字分类：抄虎壳 LandedEffect.h 的 landedchar::classify。 */
-    private enum class CharCategory { None, Han, Alpha, Symbol }
+    private val scratchHsv = FloatArray(3)
 
     /**
-     * 字符分类（汉字 / 字母数字 / 符号标点），供落字特效过滤。
-     * 与虎壳 PC 版 LandedEffect.h 的 landedchar::classify 逻辑保持一致。
-     * - None：控制字符、空格、代理对（emoji 等），不参与
-     * - Han：CJK 汉字（基本区 + 扩展 A/B/C + 兼容汉字）
-     * - Alpha：英文字母 + 数字
-     * - Symbol：ASCII 标点、全角标点、全角 ASCII、常用符号（→★№ 等）
+     * 由主色派生同色系变体：默认金色龙身，随机主色时自动变成该色系的龙。
+     *
+     * @param valueScale 明度倍率（小于 1 更深，大于 1 更亮）
+     * @param satScale 饱和度倍率
+     * @param hueShift 色相偏移（度）
      */
-    private fun classifyChar(ch: Char): CharCategory {
-        val c = ch.code
+    private fun shade(base: Int, valueScale: Float, satScale: Float = 1f, hueShift: Float = 0f): Int {
+        val hsv = scratchHsv
+        Color.colorToHSV(base, hsv)
+        hsv[0] = (hsv[0] + hueShift + 360f) % 360f
+        hsv[1] = (hsv[1] * satScale).coerceIn(0f, 1f)
+        hsv[2] = (hsv[2] * valueScale).coerceIn(0f, 1f)
+        return Color.HSVToColor(hsv)
+    }
+
+    private enum class CharCategory { None, Han, Alpha, Symbol }
+
+    private fun landedGlyphs(text: String): List<String> {
+        val glyphs = ArrayList<String>(MAX_LANDED_GLYPHS)
+        var start = 0
+        var scanned = 0
+        while (start < text.length && scanned < MAX_LANDED_SCAN && glyphs.size < MAX_LANDED_GLYPHS) {
+            val codePoint = Character.codePointAt(text, start)
+            val end = start + Character.charCount(codePoint)
+            val allowed = when (classifyChar(codePoint)) {
+                CharCategory.Han -> landedAllowHan
+                CharCategory.Alpha -> landedAllowAlpha
+                CharCategory.Symbol -> landedAllowSymbol
+                CharCategory.None -> false
+            }
+            if (allowed) glyphs.add(text.substring(start, end))
+            start = end
+            scanned++
+        }
+        return glyphs
+    }
+
+    private fun classifyChar(c: Int): CharCategory {
         if (c < 0x20 || c == 0x7F) return CharCategory.None    // 控制字符
         if (c == 0x20 || c == 0x3000) return CharCategory.None // 半角/全角空格
-        if (c in 0xD800..0xDFFF) return CharCategory.None      // 代理对（emoji 等）
-        // Han：CJK 汉字（覆盖基本区 + 扩展 A/B/C + 兼容汉字）
+        // Han：CJK 基本区、扩展区和兼容表意文字。
         if (c in 0x4E00..0x9FFF) return CharCategory.Han
         if (c in 0x3400..0x4DBF) return CharCategory.Han
         if (c in 0x20000..0x2A6DF) return CharCategory.Han
-        if (c in 0x2A700..0x2EBEF) return CharCategory.Han
+        if (c in 0x2A700..0x2EE5F) return CharCategory.Han
+        if (c in 0x2F800..0x2FA1F || c in 0x30000..0x323AF) return CharCategory.Han
         if (c in 0xF900..0xFAFF) return CharCategory.Han
         // Alpha：英文字母 + 数字
         if (c in 'A'.code..'Z'.code) return CharCategory.Alpha
@@ -1226,11 +1301,24 @@ class KeyEffectView @JvmOverloads constructor(
         return CharCategory.None
     }
 
-    /** 清空所有正在播放的特效（键盘重建时调用）。 */
+    /** Drop all visual state at the editor and window boundaries. */
     fun clear() {
+        if (frameScheduled) {
+            Choreographer.getInstance().removeFrameCallback(this)
+            frameScheduled = false
+        }
         batches.clear()
         landedBatches.clear()
-        invalidate()
+        lastHitX = Float.NaN
+        lastHitY = Float.NaN
+        prevHitX = Float.NaN
+        prevHitY = Float.NaN
+        visibility = INVISIBLE
+    }
+
+    override fun onDetachedFromWindow() {
+        clear()
+        super.onDetachedFromWindow()
     }
 
     companion object {
@@ -1251,6 +1339,7 @@ class KeyEffectView @JvmOverloads constructor(
         private const val TRAIL_FADE_MS = 450L
         /** 拖尾长度上限（普通键宽的倍数）：超过这个距离的跳跃，拖尾也不会再拉长 */
         private const val METEOR_TAIL_KEY_WIDTHS = 4f
+        private const val MAX_TRAIL_SEGMENTS = 32
         /** 贝塞尔曲线采样段数，越大拐角越顺、开销越大 */
         private const val METEOR_CURVE_SAMPLES = 40
         /** 控制点相对段长的比例，0.35 左右拐角圆弧自然且不会甩出去 */
@@ -1261,13 +1350,9 @@ class KeyEffectView @JvmOverloads constructor(
         private const val MAX_DRAGON_SAMPLES = 96
         private const val TWO_PI = 6.2831855f
 
-        /** 中国龙配色：深金描边、金色主体、亮金高光、橙红鬃毛 */
-        private val GOLD_DEEP = 0xFFC9761B.toInt()
-        private val GOLD = 0xFFF0B23A.toInt()
-        private val GOLD_LIGHT = 0xFFFFE9A8.toInt()
-        private val MANE = 0xFFFF7A2F.toInt()
-        private val PUPIL = 0xFF6B1F0E.toInt()
         private const val LANDED_LIFE_MS = 1200L
-        private const val MAX_LANDED_BATCHES = 8
+        private const val MAX_LANDED_BATCHES = 4
+        private const val MAX_LANDED_GLYPHS = 16
+        private const val MAX_LANDED_SCAN = 512
     }
 }

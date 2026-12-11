@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver.OnGlobalLayoutListener
@@ -69,7 +70,8 @@ class CandidatesView(
     private val floatingMode by candidatesPrefs.mode
     private val highlightRadius by candidatesPrefs.candidateHighlightRadius
 
-    // 候选窗动效偏好（默认开启）
+    // 候选窗动效偏好
+    private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
     private val candidateJellyEnabled by candidatesPrefs.candidateJellyEnabled
     /** 位移时是否也做果冻形变（默认关闭，实时读取偏好） */
     private val candidateJellyMoveEnabled by candidatesPrefs.candidateJellyMoveEnabled
@@ -78,8 +80,11 @@ class CandidatesView(
     private val candidateFollowAnimEnabled by candidatesPrefs.candidateFollowAnimEnabled
     private val candidateFollowAnimDuration by candidatesPrefs.candidateFollowAnimDuration
 
-    /** 展开柔性形变控制器（在 init 里构造，偏好变化时重建） */
+    /** 柔性形变控制器（在 init 里构造，偏好变化时重建）；位移形变可单独开启 */
     private var jellyEffect: CandidateJellyEffect? = null
+
+    /** 是否已经真正落过位：首次摆放不算位移，不做方向形变 */
+    private var hasCandidatePlacement = false
 
     /** 跟随光标平滑位移：虎壳 smoothstep 过渡 */
     private val frameTransition = CandidateFrameTransition()
@@ -246,6 +251,13 @@ class CandidatesView(
             visibility = INVISIBLE
         }
         if (wasVisible != (visibility == VISIBLE)) {
+            if (visibility != VISIBLE) {
+                hasCandidatePlacement = false
+                positionInitialized = false
+                jellyEffect?.cancel()
+            } else if (candidateJellyEnabled && !disableAnimation) {
+                jellyEffect?.start()
+            }
             onPositionChanged?.invoke()
         }
     }
@@ -269,11 +281,16 @@ class CandidatesView(
     private var cursorViewportHeight = Int.MAX_VALUE
     private val cursorViewportClip = Rect()
 
-    /** 展开柔性形变：包裹完整绘制（含背景），形变期间由效果类临时关闭轮廓裁剪。 */
+    /** 柔性形变：包裹完整绘制（含背景），形变期间由效果类负责裁剪与逆变换。 */
     override fun draw(canvas: Canvas) {
         val effect = jellyEffect
-        if (effect == null) super.draw(canvas)
+        if (effect?.isDeformed != true) super.draw(canvas)
         else effect.transform(canvas) { super.draw(it) }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val effect = jellyEffect ?: return super.dispatchTouchEvent(event)
+        return effect.dispatchTouchEvent(event) { super.dispatchTouchEvent(it) }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -341,13 +358,14 @@ class CandidatesView(
             translationY = 0f
             return
         }
-        val oldX = translationX
-        val oldY = translationY
+        val dx = tX - translationX
+        val dy = tY - translationY
         translationX = tX
         translationY = tY
-        if (candidateJellyMoveEnabled && candidateJellyEnabled) {
-            jellyEffect?.startMove(tX - oldX, tY - oldY)
+        if (hasCandidatePlacement && candidateJellyMoveEnabled && !disableAnimation) {
+            jellyEffect?.startMove(dx, dy)
         }
+        hasCandidatePlacement = width > 0 && height > 0
         // update touchEventReceiverWindow's position after CandidatesView's
         touchEventReceiverWindow.showAt(tX.roundToInt(), tY.roundToInt(), w, h)
         shouldUpdatePosition = false
@@ -407,13 +425,14 @@ class CandidatesView(
             followTargetX = target.x
             followTargetY = target.y
             // 只有目标位置真的变了才触发位移动效，避免过渡中途重启动画
-            if (candidateJellyMoveEnabled && candidateJellyEnabled && targetChanged) {
+            if (hasCandidatePlacement && candidateJellyMoveEnabled && !disableAnimation && targetChanged) {
                 jellyEffect?.startMove(
                     (target.x - from.x).toFloat(),
                     (target.y - from.y).toFloat()
                 )
             }
             positionInitialized = true
+            hasCandidatePlacement = placement.width > 0 && placement.height > 0
             frameTransition.start(from, target, SystemClock.uptimeMillis(), candidateFollowAnimDuration)
             if (!followAnimRunning) {
                 followAnimRunning = true
@@ -429,10 +448,11 @@ class CandidatesView(
             translationX = (x - left).toFloat()
             translationY = (y - this.top).toFloat()
             // 关闭跟随过渡时窗口是瞬间跳过去的，同样补一次方向性形变
-            if (candidateJellyMoveEnabled && candidateJellyEnabled && positionInitialized) {
+            if (hasCandidatePlacement && candidateJellyMoveEnabled && !disableAnimation && positionInitialized) {
                 jellyEffect?.startMove(translationX - oldX, translationY - oldY)
             }
             positionInitialized = true
+            hasCandidatePlacement = placement.width > 0 && placement.height > 0
             if (placement.width > 0 && placement.height > 0) {
                 touchEventReceiverWindow.showAt(x + offsetX, y + offsetY, placement.width, placement.height)
             } else {
@@ -782,8 +802,8 @@ class CandidatesView(
 
         minWidth = dp(windowMinWidth)
         applyFloatingCandidateWindowStyle(this, theme, dp(windowPadding), dp(windowRadius).toFloat())
-        // 本地定制：候选窗展开/位移果冻形变（PR 的点九图样式函数已保留 clipToOutline）
-        jellyEffect = if (candidateJellyEnabled) {
+        // 本地定制：候选窗展开/位移果冻形变（两个开关任一开启就构造效果层）
+        jellyEffect = if (candidateJellyEnabled || candidateJellyMoveEnabled) {
             CandidateJellyEffect(this, candidateJellyStrength, candidateJellyDuration.toLong())
         } else null
         add(preeditUi.root, lParams(wrapContent, wrapContent) {
@@ -831,8 +851,8 @@ class CandidatesView(
         // an aux bar re-layout for nothing (see E4).
         if (wasVisible != (visibility == VISIBLE)) {
             onPositionChanged?.invoke()
-            // 候选窗展开（隐藏→显示）：触发一次柔性形变
-            if (visibility == VISIBLE && candidateJellyEnabled) {
+            // 候选窗展开（隐藏→显示）：触发一次柔性形变；「禁用动画」时立即显示
+            if (visibility == VISIBLE && candidateJellyEnabled && !disableAnimation) {
                 jellyEffect?.start()
             }
         }
@@ -844,6 +864,7 @@ class CandidatesView(
         removeCallbacks(followFrameCallback)
         frameTransition.cancel()
         followAnimRunning = false
+        hasCandidatePlacement = false
         jellyEffect?.cancel()
         touchEventReceiverWindow.dismiss()
         super.onDetachedFromWindow()

@@ -22,7 +22,6 @@ enum class KeyEffectStyle(
     OFF(R.string.key_effect_off),
     FINGER_FLOWER(R.string.key_effect_finger_flower),
     STARDUST(R.string.key_effect_stardust),
-    INK_WASH(R.string.key_effect_ink_wash),
     SPLASH(R.string.key_effect_splash),
     RIPPLE(R.string.key_effect_ripple),
     TWINKLE(R.string.key_effect_twinkle),
@@ -33,7 +32,8 @@ enum class KeyEffectStyle(
 
     companion object {
         /** 随机时从真正会产生绘制效果的模式里挑，排除 OFF / RANDOM。 */
-        fun randomDrawable(): KeyEffectStyle =
-            entries.filter { it != OFF && it != RANDOM }.random()
+        private val drawableStyles = entries.filter { it != OFF && it != RANDOM }
+
+        fun randomDrawable(): KeyEffectStyle = drawableStyles.random()
     }
 }

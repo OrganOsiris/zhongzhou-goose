@@ -19,6 +19,7 @@ import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.util.LruCache
@@ -234,16 +235,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private lateinit var contentView: FrameLayout
     internal var inputView: InputView? = null
     internal var candidatesView: CandidatesView? = null
-
-    /**
-     * 「落字」上屏特效回调。键盘 attach 时注册、detach 时注销，
-     * 由 [commitText] 在文本真正上屏时触发，把文本交给当前键盘的特效层。
-     *
-     * 用列表而非单个引用：KeyboardWindow 会缓存 TextKeyboard / NumberKeyboard 两个实例，
-     * 切换布局时旧实例 detach、新实例 attach，若用单一引用，
-     * 注销与注册的先后顺序可能让回调彻底丢失。
-     */
-    internal val onCommitTextForEffectListeners = mutableListOf<((String) -> Unit)>()
 
     private val navbarMgr = NavigationBarManager()
     internal val inputDeviceManager = InputDeviceManager(
@@ -1216,19 +1207,20 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     // connection: the old editor might already have sent the same text.
     private enum class CommitRequestResult { NO_CONNECTION, REQUEST_ACCEPTED, REQUEST_REJECTED }
 
+    internal fun canShowTypingEffects(): Boolean =
+        Looper.myLooper() == Looper.getMainLooper() && isInputViewShown && editorSession.isActive &&
+            jsAppInputConnection == null &&
+            capabilityFlags.flags and (CapabilityFlag.PasswordOrSensitive.flag or CapabilityFlag.Disable.flag) == 0UL &&
+            !org.fcitx.fcitx5.android.FcitxApplication.getInstance().isDirectBootMode &&
+            !prefs.advanced.disableAnimation.getValue()
+
     private fun dispatchCommitText(text: String, cursor: Int): CommitRequestResult {
-        // 「落字」上屏特效必须挂在这里，而不是外层 commitText()：
-        // 候选栏上屏走的是 dispatchCommitText(event.data.text, ...)，
-        // 剪贴板/URI 上屏也直接调它；只挂 commitText() 会导致打字选候选完全不落字。
-        // onCommitText 内部自行过滤 CJK 与空文本，这里只需过滤空提交。
-        if (text.isNotEmpty()) {
-            // 复制一份再遍历：回调里可能注册/注销监听（例如键盘切换），直接遍历会崩。
-            onCommitTextForEffectListeners.toList().forEach { it(text) }
-        }
         jsAppInputConnection?.let {
             return if (it.commitText(text, 1)) CommitRequestResult.REQUEST_ACCEPTED else CommitRequestResult.REQUEST_REJECTED
         }
         val ic = currentInputConnection ?: return CommitRequestResult.NO_CONNECTION
+        val effectEditor = if (text.isNotEmpty() && ThemeManager.prefs.landedEffectEnabled.getValue() &&
+            canShowTypingEffects()) editorSession.capture() else null
         var accepted = false
         // when composing text equals commit content, finish composing text as-is
         if (composing.isNotEmpty() && composingText.toString() == text) {
@@ -1242,24 +1234,27 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 }
                 accepted = ic.finishComposingText()
             }
-            return if (accepted) CommitRequestResult.REQUEST_ACCEPTED else CommitRequestResult.REQUEST_REJECTED
-        }
-        // committed text should replace composing (if any), replace selected range (if any),
-        // or simply prepend before cursor
-        val start = if (composing.isEmpty()) selection.latest.start else composing.start
-        resetComposingState()
-        if (cursor == -1) {
-            selection.predict(start + text.length)
-            accepted = ic.commitText(text, 1)
         } else {
-            val target = start + cursor
-            selection.predict(target)
-            ic.withBatchEdit {
-                accepted = commitText(text, 1)
-                setSelection(target, target)
+            // Replace composing text or the selection, or insert at the cursor.
+            val start = if (composing.isEmpty()) selection.latest.start else composing.start
+            resetComposingState()
+            if (cursor == -1) {
+                selection.predict(start + text.length)
+                accepted = ic.commitText(text, 1)
+            } else {
+                val target = start + cursor
+                selection.predict(target)
+                ic.withBatchEdit {
+                    accepted = commitText(text, 1)
+                    setSelection(target, target)
+                }
             }
         }
-        return if (accepted) CommitRequestResult.REQUEST_ACCEPTED else CommitRequestResult.REQUEST_REJECTED
+        if (!accepted) return CommitRequestResult.REQUEST_REJECTED
+        if (effectEditor?.isCurrent() == true && ic === applicationInputConnection && canShowTypingEffects()) {
+            inputView?.showLandedEffect(text)
+        }
+        return CommitRequestResult.REQUEST_ACCEPTED
     }
 
     fun setVoiceComposingText(text: String) {
@@ -1483,6 +1478,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         lastKnownConfig = uiConfig
     }
 
+    // 「随机选主题」触发状态：只在真正的新输入会话（键盘升起）换肤。
+    // 聊天里按回车发送消息属于同一输入框 restartInput，不能算新会话。
+    private var lastRandomThemeEditorKey: String? = null
+    private var lastRandomThemeAtMs = 0L
+
     override fun onWindowShown() {
         super.onWindowShown()
         FcitxDaemon.setKeyboardWindowVisible(true)
@@ -1490,14 +1490,13 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             styledColorOrDefault(android.R.attr.colorAccent, DefaultHighlightColor).alpha(0.4f)
         InputFeedbacks.syncSystemPrefs()
         applyPendingThemeIfPossible()
-        // 「随机选主题」开关：每次键盘升起从主题库随机换一个主题（不含当前使用中的）。
-        // pickRandomThemeFromLibrary 内部在库中只有一个主题时直接返回 false，不会无谓刷新。
-        if (ThemeManager.prefs.randomThemeOnShow.getValue()) {
-            ThemeManager.pickRandomThemeFromLibrary()
-        }
+        // 随机换肤不放在这里：聊天发送后部分 App 会短暂 hide/show 键盘窗口，
+        // 导致 onWindowShown 在「同一个输入框」上重复调用。改由 onStartInputView
+        // 依据 restarting / 输入目标判定真正的新会话后再触发。
     }
 
     override fun onWindowHidden() {
+        inputView?.clearTypingEffects()
         FcitxDaemon.setKeyboardWindowVisible(false)
         super.onWindowHidden()
     }
@@ -2071,6 +2070,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         inputView?.onEditorInputSessionStarting()
+        inputView?.clearTypingEffects()
         statisticsStore?.endSession()
         jsAppDismiss?.invoke()
         anchorPosition.fill(0f)
@@ -2113,6 +2113,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         Logx.i(LogTag.ColdStart, "service.onStartInputView restarting=$restarting")
         isInInputLifecycleCriticalPhase = true
+        // 只在真正的新输入会话随机换肤；聊天回车发送时 restarting=true，直接跳过
+        maybeRandomizeThemeOnShow(info, restarting)
         // Android may show a retained keyboard window for a non-editor too.
         // TYPE_NULL terminals are promoted by their first actual key/action.
         try {
@@ -2156,6 +2158,33 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             }
             updateStatusIcon()
         }
+    }
+
+    /**
+     * 「随机选主题」只在键盘为新输入会话升起时触发一次。
+     *
+     * 判定依据：
+     * 1. [restarting] 为 true 表示同一个输入框重启（聊天回车发送、编辑器重建），不算升起；
+     * 2. 少数 App 会用 restarting=false 重新绑定同一个输入框，再用「输入目标键 + 最小间隔」去抖；
+     * 3. 主题库只有一个主题时，[ThemeManager.pickRandomThemeFromLibrary] 直接返回 false，无副作用。
+     */
+    private fun maybeRandomizeThemeOnShow(info: EditorInfo, restarting: Boolean) {
+        if (!ThemeManager.prefs.randomThemeOnShow.getValue()) return
+        if (restarting) return
+
+        val editorKey = buildString {
+            append(info.packageName.orEmpty()).append('|')
+            append(info.fieldId).append('|').append(info.inputType)
+        }
+        val now = SystemClock.uptimeMillis()
+        if (editorKey == lastRandomThemeEditorKey &&
+            now - lastRandomThemeAtMs < RANDOM_THEME_MIN_INTERVAL_MS
+        ) {
+            return
+        }
+        lastRandomThemeEditorKey = editorKey
+        lastRandomThemeAtMs = now
+        ThemeManager.pickRandomThemeFromLibrary()
     }
 
     private fun ensurePreferredVoiceInputProviderAvailable() {
@@ -2464,6 +2493,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        inputView?.clearTypingEffects()
         statisticsStore?.endSession()
         Timber.d("onFinishInputView: finishingInput=$finishingInput")
         stickyModifiers.cancelAll()
@@ -2490,6 +2520,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInput() {
+        inputView?.clearTypingEffects()
         jsAppDismiss?.invoke()
         editorSession.end()
         endEditorWork()
@@ -2548,7 +2579,10 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     internal var jsAppInputConnection: android.view.inputmethod.InputConnection? = null
         set(value) {
-            if (field !== value) statisticsStore?.endSession()
+            if (field !== value) {
+                statisticsStore?.endSession()
+                inputView?.clearTypingEffects()
+            }
             field = value
         }
     internal var jsAppDismiss: (() -> Unit)? = null
@@ -2628,5 +2662,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     companion object {
         const val DefaultHighlightColor = 0x66008577 // material_deep_teal_500 with alpha 0.4
         const val DeleteSurroundingFlag = "org.fcitx.fcitx5.android.DELETE_SURROUNDING"
+        /** 同一输入框在 1.5 秒内重复绑定时不重复随机换肤。 */
+        private const val RANDOM_THEME_MIN_INTERVAL_MS = 1500L
     }
 }

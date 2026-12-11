@@ -689,16 +689,20 @@ class ThemeFragment : Fragment() {
                     if (failures.isEmpty()) {
                         ctx.toast(getString(R.string.theme_batch_delete_done, families.size))
                     } else {
-                        MaterialAlertDialogBuilder(ctx)
-                            .setTitle(R.string.theme_batch_delete_failed)
-                            .setMessage(failures.entries.joinToString("\n") { (name, error) ->
-                                getString(R.string.theme_file_operation_error, name, error.localizedMessage ?: error.toString())
-                            })
-                            .setPositiveButton(android.R.string.ok, null)
-                            .show()
+                        showThemeDeleteFailures(failures)
                     }
                 }
             }
+            .show()
+    }
+
+    private fun showThemeDeleteFailures(failures: Map<String, Throwable>) {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.theme_batch_delete_failed)
+            .setMessage(failures.entries.joinToString("\n") { (name, error) ->
+                getString(R.string.theme_file_operation_error, name, error.localizedMessage ?: error.toString())
+            })
+            .setPositiveButton(android.R.string.ok, null)
             .show()
     }
 
@@ -743,8 +747,8 @@ class ThemeFragment : Fragment() {
                     if (family.isPairGenerated) {
                         options += ThemeActionSheetDialog.Option(
                             title = "解散皮肤对",
-                            subtitle = "删除这对副本，两块源皮肤恢复为单独皮肤",
-                            iconRes = R.drawable.ic_baseline_delete_24,
+                            subtitle = "拆成两个独立皮肤，亮/暗两块都保留",
+                            iconRes = R.drawable.ic_baseline_content_copy_24,
                         ) { confirmDissolvePair(family) }
                     }
                 } else {
@@ -764,6 +768,11 @@ class ThemeFragment : Fragment() {
                         customEditorLauncher.launch(draft)
                     }
                 }
+                options += ThemeActionSheetDialog.Option(
+                    title = if (family.isDualMode) "重命名亮/暗两套主题" else "重命名主题",
+                    subtitle = "只改名称，配色内容不变",
+                    iconRes = R.drawable.ic_baseline_edit_24,
+                ) { askRenameFamily(family) }
                 options += ThemeActionSheetDialog.Option(
                     title = "导出主题",
                     subtitle = if (lightCustom != null && darkCustom != null) {
@@ -811,20 +820,81 @@ class ThemeFragment : Fragment() {
             .show()
     }
 
-    /** 把两个已导入的自定义皮肤配成一个新的亮/暗双模皮肤对（源皮肤保留，副本独立）。 */
+    /** 把配对的亮/暗副本拆成两个独立皮肤留在列表里，不再删除。 */
     private fun confirmDissolvePair(family: ThemeFamily) {
         val ctx = requireContext()
         MaterialAlertDialogBuilder(ctx)
             .setTitle("解散皮肤对")
-            .setMessage("确定解散「${family.displayName}」吗？只删除这对亮/暗副本，组成它的两个源皮肤不受影响。")
+            .setMessage("确定解散「${family.displayName}」吗？亮/暗两块会保留为两个独立皮肤，组成这对的源皮肤不受影响。")
             .setPositiveButton("解散") { _, _ ->
                 viewLifecycleOwner.lifecycleScope.withLoadingDialog(ctx) {
                     ThemeManager.dissolveThemePair(family)
-                    refreshFamilies()
-                    ctx.toast("已解散皮肤对，源皮肤已恢复为单独皮肤")
+                        .onSuccess { names ->
+                            refreshFamilies()
+                            ctx.toast("已解散，生成独立皮肤：${names.joinToString(" / ")}")
+                        }
+                        .onFailure { error -> showThemeOperationFailure(ctx, "解散皮肤对失败", error) }
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** 重命名皮肤：双模家族会把亮/暗两块一起改名，仍保持为一个双模皮肤。 */
+    private fun askRenameFamily(family: ThemeFamily) {
+        val ctx = requireContext()
+        val initial = if (family.isDualMode && family.light is Theme.Custom) {
+            ThemeFamily.parseBase(family.light).first
+        } else {
+            family.displayName
+        }
+        val input = EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            hint = "输入新的皮肤名称"
+            setText(initial)
+            setSelection(text.length)
+        }
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle("重命名皮肤")
+            .setMessage(if (family.isDualMode) "亮色和深色两块会一起改名，仍然合并为一个双模皮肤。" else "只修改名称，配色内容不变。")
+            .setView(input)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+        val saveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        saveButton.setOnClickListener {
+            val name = input.text.toString().trim()
+            if (name.isEmpty()) {
+                input.error = "名称不能为空"
+                return@setOnClickListener
+            }
+            input.error = null
+            saveButton.isEnabled = false
+            input.isEnabled = false
+            viewLifecycleOwner.lifecycleScope.withLoadingDialog(ctx) {
+                try {
+                    val names = ThemeManager.renameThemeFamily(family, name).getOrThrow()
+                    dialog.dismiss()
+                    refreshFamilies()
+                    ctx.toast("已重命名为「${names.joinToString(" / ")}」")
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    val message = error.localizedMessage ?: error.toString()
+                    if (dialog.isShowing) input.error = message else ctx.toast(message)
+                } finally {
+                    input.isEnabled = true
+                    saveButton.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun showThemeOperationFailure(ctx: android.content.Context, title: String, error: Throwable) {
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(title)
+            .setMessage(error.localizedMessage ?: error.toString())
+            .setPositiveButton(android.R.string.ok, null)
             .show()
     }
 
@@ -913,24 +983,44 @@ class ThemeFragment : Fragment() {
         val input = EditText(ctx).apply {
             inputType = InputType.TYPE_CLASS_TEXT
             hint = "给皮肤对起个名字"
-            setText("双模皮肤")
+            setText(ThemeFamily.DEFAULT_PAIR_NAME)
             setSelection(text.length)
         }
-        MaterialAlertDialogBuilder(ctx)
+        val dialog = MaterialAlertDialogBuilder(ctx)
             .setTitle("命名皮肤对")
-            .setMessage("会生成「亮色·浅色」和「亮色·深色」两个独立副本，原来的两个皮肤仍保留。")
+            .setMessage("会按指定名称生成浅色和深色两个独立副本，原来的两个皮肤仍保留。")
             .setView(input)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val name = input.text?.toString()?.trim().orEmpty()
-                    .ifEmpty { "双模皮肤" }
-                viewLifecycleOwner.lifecycleScope.withLoadingDialog(ctx) {
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+        val saveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        saveButton.setOnClickListener {
+            val name = try {
+                ThemeFamily.validatePairName(input.text.toString())
+            } catch (_: IllegalArgumentException) {
+                input.error = getString(R.string.theme_pair_invalid_name)
+                return@setOnClickListener
+            }
+            input.error = null
+            saveButton.isEnabled = false
+            input.isEnabled = false
+            viewLifecycleOwner.lifecycleScope.withLoadingDialog(ctx) {
+                try {
                     val family = ThemeManager.createThemePair(light, dark, name)
+                    dialog.dismiss()
                     refreshFamilies()
                     ctx.toast("已生成皮肤对「${family.displayName}」")
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    val message = getString(R.string.theme_pair_save_failed, error.localizedMessage ?: error.toString())
+                    if (dialog.isShowing) input.error = message else ctx.toast(message)
+                } finally {
+                    input.isEnabled = true
+                    saveButton.isEnabled = true
                 }
             }
-            .show()
+        }
     }
 
     private fun showAddThemeDialog() {

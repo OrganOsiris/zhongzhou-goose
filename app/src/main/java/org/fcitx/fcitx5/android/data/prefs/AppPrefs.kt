@@ -12,8 +12,6 @@ import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.InputFeedbacks.InputFeedbackMode
-import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgeContent
-import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgePosition
 import org.fcitx.fcitx5.android.input.candidates.expanded.ExpandedCandidateStyle
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesOrientation
@@ -403,6 +401,13 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             10
         )
 
+        val toolbarCandidateAnimation = switch(
+            R.string.toolbar_candidate_animation,
+            "toolbar_candidate_animation",
+            true,
+            summary = R.string.toolbar_candidate_animation_summary,
+        )
+
         // ===== Split keyboard settings =====
         // Note: Threshold and gap are managed exclusively via SplitKeyboardCalibrationActivity
         // They are stored in Keyboard category to trigger InputView refresh when changed
@@ -493,23 +498,6 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             "highlight_first_candidate",
             false,
             R.string.highlight_first_candidate_summary
-        )
-        val showCandidateIndexBadge = switch(
-            R.string.show_candidate_index_badge,
-            "show_candidate_index_badge",
-            false
-        )
-        val candidateIndexBadgePosition = enumList(
-            R.string.candidate_index_badge_position,
-            "candidate_index_badge_position",
-            CandidateIndexBadgePosition.TopLeft,
-            enableUiOn = { showCandidateIndexBadge.getValue() }
-        )
-        val candidateIndexBadgeContent = enumList(
-            R.string.candidate_index_badge_content,
-            "candidate_index_badge_content",
-            CandidateIndexBadgeContent.EngineLabel,
-            enableUiOn = { showCandidateIndexBadge.getValue() }
         )
         val expandedCandidateStyle = enumList(
             R.string.expanded_candidate_style,
@@ -668,21 +656,20 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val windowRadius =
             int(R.string.candidates_window_radius, "candidates_window_radius", 0, 0, 48, "dp")
 
-        // 候选窗口动效：展开时的柔性形变 + 跟随光标时的平滑位移（默认开启）
+        // 候选窗口动效：展开时的柔性形变 + 跟随光标时的平滑位移
         val candidateJellyEnabled = switch(
             R.string.candidate_jelly_enabled,
             "candidate_jelly_enabled",
-            true,
+            false,
             R.string.candidate_jelly_enabled_summary
         )
 
-        // 位移时的果冻形变独立开关（默认关：打字过程中反复形变会显得吵）
         val candidateJellyMoveEnabled = switch(
             R.string.candidate_jelly_move_enabled,
             "candidate_jelly_move_enabled",
             false,
             R.string.candidate_jelly_move_enabled_summary
-        ) { candidateJellyEnabled.getValue() }
+        )
 
         val candidateJellyStrength = int(
             R.string.candidate_jelly_strength,
@@ -692,7 +679,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             200,
             "%",
             10
-        ) { candidateJellyEnabled.getValue() }
+        ) { candidateJellyEnabled.getValue() || candidateJellyMoveEnabled.getValue() }
 
         val candidateJellyDuration = int(
             R.string.candidate_jelly_duration,
@@ -702,7 +689,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             900,
             "ms",
             30
-        ) { candidateJellyEnabled.getValue() }
+        ) { candidateJellyEnabled.getValue() || candidateJellyMoveEnabled.getValue() }
 
         val candidateFollowAnimEnabled = switch(
             R.string.candidate_follow_anim_enabled,

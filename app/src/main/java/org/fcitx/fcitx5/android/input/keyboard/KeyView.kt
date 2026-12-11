@@ -34,6 +34,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.graphics.Insets
 import androidx.core.view.updateLayoutParams
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemeSurfaceImage
@@ -209,7 +210,7 @@ abstract class KeyView(
     var layoutMarginRight = 0f
 
     /** 指尖生花：按键特效回调。 */
-    var onKeyEffectRequest: ((keyView: KeyView, localX: Float, localY: Float) -> Unit)? = null
+    var onKeyEffectRequest: ((KeyView) -> Unit)? = null
 
     internal var statisticsKeyLabel: String? = null
     internal var onStatisticsPress: ((KeyView) -> Unit)? = null
@@ -710,7 +711,13 @@ abstract class KeyView(
     /** 果冻形变只作用于绘制，不改布局、不改触点坐标。 */
     override fun dispatchDraw(canvas: Canvas) {
         val jelly = jellyEffect
-        if (jelly == null) superDispatchDraw(canvas) else jelly.transform(canvas, ::superDispatchDraw)
+        if (jelly?.isDeformed != true) superDispatchDraw(canvas)
+        else jelly.transform(canvas, ::superDispatchDraw)
+    }
+
+    private fun startJelly(x: Float, y: Float) {
+        val effect = jellyEffect ?: return
+        if (isEnabled && !AppPrefs.getInstance().advanced.disableAnimation.getValue()) effect.start(x, y)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -718,20 +725,20 @@ abstract class KeyView(
             MotionEvent.ACTION_DOWN -> if (isEnabled && !statisticsTouchActive) {
                 statisticsTouchActive = true
                 onStatisticsPress?.invoke(this)
+                onKeyEffectRequest?.invoke(this)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> statisticsTouchActive = false
         }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            onKeyEffectRequest?.invoke(this, event.x, event.y)
-            jellyEffect?.start(event.x, event.y)
+            startJelly(event.x, event.y)
         }
         return super.onTouchEvent(event)
     }
 
     override fun onConfirmedOverlappingTap(x: Float, y: Float) {
+        if (isEnabled) onKeyEffectRequest?.invoke(this)
         onStatisticsPress?.invoke(this)
-        onKeyEffectRequest?.invoke(this, x, y)
-        jellyEffect?.start(x, y)
+        startJelly(x, y)
         super.onConfirmedOverlappingTap(x, y)
     }
 
