@@ -9,6 +9,7 @@ import kotlinx.coroutines.ensureActive
 internal class MacroInputController(private val onReleaseFailure: (Throwable) -> Unit = {}) {
     private val running = mutableSetOf<Execution>()
     private val pressed = mutableListOf<Press>()
+    val hasPressedKeys: Boolean get() = pressed.isNotEmpty()
 
     inner class Execution internal constructor(val job: Job, private val current: () -> Boolean) {
         val isCurrent get() = current()
