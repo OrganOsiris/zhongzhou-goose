@@ -184,12 +184,17 @@ class ThemeSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
     }
 
     private fun refreshEffectColor(preference: Preference) {
-        val stored = prefs.keyEffectCustomColor.getValue().trim()
-        val selected = parseEffectColor(stored)
-        preference.summary = when {
-            stored.isEmpty() -> getString(R.string.key_effect_color_random)
-            selected != null -> formatEffectColor(selected)
-            else -> getString(R.string.key_effect_color_theme)
+        // keyEffectCustomColor 由 ManagedPreferenceUi 设置了 SummaryProvider，
+        // 此时再直接赋值 summary 会抛「Preference already has a SummaryProvider set」。
+        // 改为安装自己的 provider，按当前取值动态生成摘要。
+        preference.summaryProvider = Preference.SummaryProvider<Preference> {
+            val stored = prefs.keyEffectCustomColor.getValue().trim()
+            val selected = parseEffectColor(stored)
+            when {
+                stored.isEmpty() -> getString(R.string.key_effect_color_random)
+                selected != null -> formatEffectColor(selected)
+                else -> getString(R.string.key_effect_color_theme)
+            }
         }
     }
 
