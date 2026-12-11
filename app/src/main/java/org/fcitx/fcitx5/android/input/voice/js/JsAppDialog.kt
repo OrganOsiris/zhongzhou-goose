@@ -141,6 +141,8 @@ internal class JsAppDialog(
     private var hasPresented = false
     private var maxWidthDp = 340
     private var maxHeightDp = 360
+    private var dialogScrollable = true
+    private val nestedScrollHeights = mutableListOf<Pair<BoundedScrollView, Int>>()
     private var moved = false
     private var panelX = 0
     private var panelY = 0
@@ -321,13 +323,15 @@ internal class JsAppDialog(
         controls.clear(); editors.clear(); selections.clear(); selectors.clear(); enabled.clear()
         header.removeAllViews(); footer.removeAllViews()
         layoutColumn = null; headerView = null; actionsView = null; allScrollable = false
+        dialogScrollable = (spec["scrollable"] as? JsonPrimitive)?.booleanOrNull != false
+        nestedScrollHeights.clear()
         content.removeAllViews()
         status.text = ""
         status.visibility = View.GONE
         var nodes = 0
         var hasTitle = false
         fun node(obj: JsonObject, depth: Int): View {
-            require(depth <= 12 && ++nodes <= 128) { "Dialog layout is too large" }
+            require(depth <= 12 && ++nodes <= 256) { "Dialog layout is too large" }
             val id = obj.text("id")
             val view: View = when (obj.text("type")) {
                 "actions" -> JsAppActionRow(uiContext).apply {
@@ -356,7 +360,22 @@ internal class JsAppDialog(
                         addView(node(c, depth + 1), params)
                     }
                 }
-                "text" -> label(obj.text("text").take(400),
+                "scroll" -> BoundedScrollView(uiContext).apply {
+                    val requestedHeight = dp((obj["maxHeight"] as? JsonPrimitive)?.intOrNull?.coerceIn(1, 600) ?: 420)
+                    maximumHeight = requestedHeight
+                    isVerticalScrollBarEnabled = false
+                    nestedScrollHeights.add(this to requestedHeight)
+                    val gap = dp((obj["gap"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 32) ?: 6)
+                    addView(LinearLayout(uiContext).apply {
+                        orientation = LinearLayout.VERTICAL
+                        (obj["children"] as? JsonArray).orEmpty().forEachIndexed { index, child ->
+                            val params = LinearLayout.LayoutParams(-1, -2)
+                            if (index > 0) params.topMargin = gap
+                            addView(node(child.jsonObject, depth + 1), params)
+                        }
+                    }, ViewGroup.LayoutParams(-1, -2))
+                }
+                "text" -> label(obj.text("text").take(8192),
                     (obj["bold"] as? JsonPrimitive)?.booleanOrNull == true,
                     (obj["size"] as? JsonPrimitive)?.floatOrNull?.coerceIn(10f, 24f) ?: 14f,
                     (obj["muted"] as? JsonPrimitive)?.booleanOrNull == true, draggable = !hasTitle).also { text ->
@@ -653,6 +672,7 @@ internal class JsAppDialog(
             footer.visibility = if (prompt == null && !allScrollable && actionsView != null) View.VISIBLE else View.GONE
             val fixedHeight = if (prompt == null && !allScrollable) headerHeight + footerHeight else 0
             scroll.maximumHeight = (maximum - dp(32) - errorHeight - fixedHeight).coerceAtLeast(1)
+            scroll.scrollGesturesEnabled = updateNestedScrollBounds(contentWidth)
         }
         val height = if (native != null) {
             // A paged browser fills its bounded viewport. Measuring RecyclerView manually in
@@ -680,7 +700,90 @@ internal class JsAppDialog(
                 return true
             }
         }
+        // A new form can keep the same window size. Apply its measured child bounds now;
+        // probe forceLayout flags must not swallow the next render's layout request.
+        if (native == null && root.isLayoutRequested &&
+            root.width == root.measuredWidth && root.height == root.measuredHeight) {
+            root.layout(root.left, root.top, root.right, root.bottom)
+        }
         return false
+    }
+
+    private fun updateNestedScrollBounds(contentWidth: Int): Boolean {
+        val viewport = scroll.maximumHeight
+        val bounds = nestedScrollHeights.associate { (nested, requested) -> nested to minOf(requested, viewport) }.toMutableMap()
+        if (dialogScrollable || prompt != null || allScrollable || bounds.isEmpty()) {
+            bounds.forEach { (nested, height) -> nested.maximumHeight = height }
+            return true
+        }
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(contentWidth, View.MeasureSpec.EXACTLY)
+        val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        fun forceMeasure(view: View) {
+            view.forceLayout()
+            if (view is ViewGroup) for (index in 0 until view.childCount) forceMeasure(view.getChildAt(index))
+        }
+        fun measure(minimum: Boolean) {
+            bounds.forEach { (nested, height) -> nested.measurementMaximumHeight = if (minimum) 1 else height }
+            forceMeasure(content)
+            content.measure(widthSpec, heightSpec)
+        }
+        try {
+            // Reserve every fixed sibling before distributing space to scroll containers.
+            // Probe limits do not request another layout during each pre-draw measurement.
+            measure(minimum = true)
+            val minimumHeights = mutableMapOf<View, Int>()
+            fun remember(view: View) {
+                if (view.visibility == View.GONE) return
+                minimumHeights[view] = view.measuredHeight
+                if (view is ViewGroup && view !is BoundedScrollView) {
+                    for (index in 0 until view.childCount) remember(view.getChildAt(index))
+                }
+            }
+            remember(content)
+            if (content.measuredHeight > viewport) return true // Keep fixed controls reachable in short windows.
+            measure(minimum = false)
+            fun bound(view: View, available: Int) {
+                if (view.visibility == View.GONE) return
+                if (view is BoundedScrollView && view in bounds) {
+                    bounds[view] = minOf(bounds.getValue(view), available.coerceAtLeast(1))
+                    return
+                }
+                if (view !is LinearLayout) return
+                val children = (0 until view.childCount).map(view::getChildAt).filter { it.visibility != View.GONE }
+                fun margins(child: View): Int = (child.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+                    it.topMargin + it.bottomMargin
+                } ?: 0
+                val padding = view.paddingTop + view.paddingBottom
+                if (view.orientation == LinearLayout.HORIZONTAL) {
+                    children.forEach { bound(it, (available - padding - margins(it)).coerceAtLeast(1)) }
+                    return
+                }
+                val heights = children.associateWith { minimumHeights[it] ?: it.measuredHeight }.toMutableMap()
+                var remaining = (available - padding - children.sumOf { heights.getValue(it) + margins(it) }).coerceAtLeast(0)
+                val growing = children.filter { it.measuredHeight > heights.getValue(it) }.toMutableList()
+                while (remaining > 0 && growing.isNotEmpty()) {
+                    val share = (remaining / growing.size).coerceAtLeast(1)
+                    val iterator = growing.iterator()
+                    while (iterator.hasNext() && remaining > 0) {
+                        val child = iterator.next()
+                        val height = heights.getValue(child)
+                        val extra = minOf(share, remaining, child.measuredHeight - height)
+                        heights[child] = height + extra
+                        remaining -= extra
+                        if (heights.getValue(child) >= child.measuredHeight) iterator.remove()
+                    }
+                }
+                children.forEach { bound(it, heights.getValue(it)) }
+            }
+            bound(content, viewport)
+            return false
+        } finally {
+            bounds.forEach { (nested, height) ->
+                nested.measurementMaximumHeight = null
+                nested.maximumHeight = height
+            }
+            forceMeasure(root)
+        }
     }
 
     private fun updateSectionPlacement(scrollEverything: Boolean) {
@@ -804,13 +907,19 @@ internal class JsAppDialog(
     private fun dp(value: Int) = (value * service.resources.displayMetrics.density).toInt()
 }
 
-private class BoundedScrollView(context: Context) : ScrollView(context) {
+internal class BoundedScrollView(context: Context) : ScrollView(context) {
+    var measurementMaximumHeight: Int? = null
+    var scrollGesturesEnabled = true
     var maximumHeight = Int.MAX_VALUE
         set(value) { if (field != value) { field = value; requestLayout() } }
+    override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean =
+        scrollGesturesEnabled && super.onInterceptTouchEvent(event)
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean =
+        scrollGesturesEnabled && super.onTouchEvent(event)
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val size = View.MeasureSpec.getSize(heightMeasureSpec)
         val limit = if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.UNSPECIFIED)
-            maximumHeight else minOf(size, maximumHeight)
+            measurementMaximumHeight ?: maximumHeight else minOf(size, measurementMaximumHeight ?: maximumHeight)
         super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(limit, View.MeasureSpec.AT_MOST))
     }
 }
