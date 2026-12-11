@@ -754,11 +754,13 @@ class ThemeFragment : Fragment() {
                         }
                     }
                 }
-                options += ThemeActionSheetDialog.Option(
-                    title = if (family.isDualMode) "重命名亮/暗两套主题" else "重命名主题",
-                    subtitle = "只改名称，配色内容不变",
-                    iconRes = R.drawable.ic_baseline_edit_24,
-                ) { askRenameFamily(family) }
+                if (!family.isDualMode || (lightCustom != null && darkCustom != null)) {
+                    options += ThemeActionSheetDialog.Option(
+                        title = if (family.isDualMode) "重命名亮/暗两套主题" else "重命名主题",
+                        subtitle = "只改名称，配色内容不变",
+                        iconRes = R.drawable.ic_baseline_edit_24,
+                    ) { askRenameFamily(family) }
+                }
                 options += ThemeActionSheetDialog.Option(
                     title = "导出主题",
                     subtitle = if (lightCustom != null && darkCustom != null) {
@@ -810,22 +812,23 @@ class ThemeFragment : Fragment() {
         val ctx = requireContext()
         MaterialAlertDialogBuilder(ctx)
             .setTitle("解散皮肤对")
-            .setMessage("确定解散「${family.displayName}」吗？亮/暗两块会保留为两个独立皮肤，组成这对的源皮肤不受影响。")
+            .setMessage("确定解散「${family.displayName}」吗？亮/暗两块会保留为两个独立皮肤，配色内容不变。")
             .setPositiveButton("解散") { _, _ ->
                 viewLifecycleOwner.lifecycleScope.withLoadingDialog(ctx) {
                     ThemeManager.dissolveThemePair(family)
                         .onSuccess { names ->
-                            refreshFamilies()
                             ctx.toast("已解散，生成独立皮肤：${names.joinToString(" / ")}")
                         }
-                        .onFailure { error -> showThemeOperationFailure(ctx, "解散皮肤对失败", error) }
+                        .onFailure { error ->
+                            ctx.toast("解散皮肤对失败：${error.localizedMessage ?: error}")
+                        }
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
-    /** 重命名皮肤：双模家族会把亮/暗两块一起改名，仍保持为一个双模皮肤。 */
+    /** 重命名皮肤：双模皮肤会把亮/暗两块一起改名，仍保持为一个双模皮肤。 */
     private fun askRenameFamily(family: ThemeFamily) {
         val ctx = requireContext()
         val initial = if (family.isDualMode && family.light is Theme.Custom) {
@@ -841,7 +844,10 @@ class ThemeFragment : Fragment() {
         }
         val dialog = MaterialAlertDialogBuilder(ctx)
             .setTitle("重命名皮肤")
-            .setMessage(if (family.isDualMode) "亮色和深色两块会一起改名，仍然合并为一个双模皮肤。" else "只修改名称，配色内容不变。")
+            .setMessage(
+                if (family.isDualMode) "亮色和深色两块会一起改名，仍然合并为一个双模皮肤。"
+                else "只修改名称，配色内容不变。"
+            )
             .setView(input)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok, null)
@@ -860,12 +866,11 @@ class ThemeFragment : Fragment() {
                 try {
                     val names = ThemeManager.renameThemeFamily(family, name).getOrThrow()
                     dialog.dismiss()
-                    refreshFamilies()
                     ctx.toast("已重命名为「${names.joinToString(" / ")}」")
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (error: Exception) {
-                    val message = error.localizedMessage ?: error.toString()
+                    val message = "重命名失败：${error.localizedMessage ?: error}"
                     if (dialog.isShowing) input.error = message else ctx.toast(message)
                 } finally {
                     input.isEnabled = true
@@ -873,14 +878,6 @@ class ThemeFragment : Fragment() {
                 }
             }
         }
-    }
-
-    private fun showThemeOperationFailure(ctx: android.content.Context, title: String, error: Throwable) {
-        MaterialAlertDialogBuilder(ctx)
-            .setTitle(title)
-            .setMessage(error.localizedMessage ?: error.toString())
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
     }
 
     /**
