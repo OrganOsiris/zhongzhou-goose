@@ -1178,47 +1178,36 @@ class KeyEffectView @JvmOverloads constructor(
         }
         canvas.restore()
 
-        // 背鳍：沿背部连成一条连续锯齿鳍，而不是一簇孤立三角
+        // 背鳍：回到独立小三角，沿背侧一簇簇排列；不连成整片，转弯时不会糊成一大块
         paint.style = Paint.Style.FILL
-        paint.color = colorAlpha(maneTone, 220)
+        paint.color = colorAlpha(maneTone, 217)
         dragonDetailPath.reset()
-        var crestStarted = false
-        val crestStep = max(2, steps / 9)
-        val crestEnd = (steps * 0.97f).toInt().coerceAtMost(steps - 1)
-        var ci = (steps * 0.1f).toInt().coerceAtLeast(1)
-        while (ci < crestEnd) {
+        var ci = (steps * 0.16f).toInt().coerceAtLeast(1)
+        val spikeStep = max(2, steps / 8)
+        while (ci < steps - 1) {
+            val w = dragonW[ci]
             val nx = dragonNx[ci]
             val ny = dragonNy[ci]
             val tx = -ny
             val ty = nx
-            val w = dragonW[ci]
-            val base = w * 0.44f
-            // 背鳍在背侧（与腹部横纹相反的一侧）
-            val bx = dragonX[ci] - nx * base
-            val by = dragonY[ci] - ny * base
-            if (!crestStarted) {
-                dragonDetailPath.moveTo(bx - tx * w * 0.22f, by - ty * w * 0.22f)
-                crestStarted = true
-            }
-            dragonDetailPath.lineTo(bx, by)
-            val next = (ci + crestStep).coerceAtMost(crestEnd)
-            val mid = (ci + next) / 2
-            val mw = dragonW[mid]
-            val tip = mw * (0.55f + 0.35f * sin(mid * 1.7f + phase))
-            dragonDetailPath.lineTo(
-                dragonX[mid] - dragonNx[mid] * (mw * 0.44f + tip),
-                dragonY[mid] - dragonNy[mid] * (mw * 0.44f + tip)
+            val base = w * 0.5f
+            val height = w * (0.75f + 0.45f * sin(ci * 1.7f + phase))
+            dragonDetailPath.moveTo(
+                dragonX[ci] - nx * base - tx * w * 0.35f,
+                dragonY[ci] - ny * base - ty * w * 0.35f
             )
-            ci = next
-        }
-        if (crestStarted) {
             dragonDetailPath.lineTo(
-                dragonX[crestEnd] - dragonNx[crestEnd] * dragonW[crestEnd] * 0.44f,
-                dragonY[crestEnd] - dragonNy[crestEnd] * dragonW[crestEnd] * 0.44f
+                dragonX[ci] - nx * (base + height),
+                dragonY[ci] - ny * (base + height)
+            )
+            dragonDetailPath.lineTo(
+                dragonX[ci] - nx * base + tx * w * 0.35f,
+                dragonY[ci] - ny * base + ty * w * 0.35f
             )
             dragonDetailPath.close()
-            canvas.drawPath(dragonDetailPath, paint)
+            ci += spikeStep
         }
+        canvas.drawPath(dragonDetailPath, paint)
 
         // 龙头（鬃毛、角、须、眼）
         curve.tangentAt(headDist, scratchPoint)
