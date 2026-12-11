@@ -27,6 +27,7 @@ import kotlinx.serialization.json.Json
 import org.fcitx.fcitx5.android.data.BundledPresets
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.FcitxApplication
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.font.FontSets
@@ -457,6 +458,9 @@ object ThemeManager {
             require(theme.name != RANDOM_THEME_NAME) { "The random theme must be copied before saving" }
             withContext(NonCancellable) {
                 val previous = withContext(Dispatchers.Main.immediate) {
+                    require(oldName == theme.name || getTheme(theme.name) == null) {
+                        appContext.getString(R.string.theme_name_in_use, theme.name)
+                    }
                     customThemes.firstOrNull { it.name == (oldName ?: theme.name) }
                 }
                 // 编辑已有皮肤时，深浅极性不能被编辑器改掉；「深色按键」开关会用模板重建主题，
@@ -470,7 +474,7 @@ object ThemeManager {
                     theme
                 }
                 val saved = withContext(Dispatchers.IO) {
-                    ThemeFilesManager.saveEditedTheme(toSave, cropped, source)
+<<                    ThemeFilesManager.saveEditedTheme(toSave, cropped, source, requireNewName = oldName != theme.name)
                 }
                 val retained = withContext(Dispatchers.Main.immediate) {
                     publishSavedTheme(saved)
@@ -600,11 +604,27 @@ object ThemeManager {
         }
     }
 
-    fun createCounterpartDraft(source: Theme.Custom): Theme.Custom {
+    private suspend fun occupiedDraftNames(): Set<String> {
+        val known = withContext(Dispatchers.Main.immediate) { getAllThemes().map { it.name } }
+        return withContext(Dispatchers.IO) { ThemeFilesManager.installedThemeNames() } + known
+    }
+
+    suspend fun newCopyName(source: Theme): String {
+        val occupied = occupiedDraftNames()
+        val stem = appContext.getString(R.string.theme_copy_name, source.name)
+        return generateSequence(1) { it + 1 }.map { index ->
+            val suffix = if (index == 1) "" else " ($index)"
+            (stem + suffix).takeIf(ThemeFamily::fitsDefinitionFilename)
+                ?: (appContext.getString(R.string.theme_copy_short_name) + suffix)
+        }.first { name -> occupied.none { it.equals(name, ignoreCase = true) } }
+    }
+
+    suspend fun createCounterpartDraft(source: Theme.Custom): Theme.Custom {
+        val occupied = occupiedDraftNames()
         val targetDark = !source.isDark
         val base = if (targetDark) ThemePreset.MaterialDark else ThemePreset.MaterialLight
         return Theme.Custom(
-            name = ThemeFamily.counterpartName(source),
+            name = ThemeFamily.counterpartName(source, occupied),
             backgroundImage = null,
             isDark = targetDark,
             backgroundColor = base.backgroundColor,

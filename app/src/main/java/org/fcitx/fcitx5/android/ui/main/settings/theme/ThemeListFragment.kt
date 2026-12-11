@@ -46,7 +46,7 @@ import java.util.UUID
 
 class ThemeListFragment : Fragment() {
 
-    private lateinit var imageLauncher: ActivityResultLauncher<Theme.Custom?>
+    private lateinit var imageLauncher: ActivityResultLauncher<CustomThemeActivity.EditorInput?>
     private lateinit var monetEditorLauncher: ActivityResultLauncher<Theme.Monet>
 
     private lateinit var importLauncher: ActivityResultLauncher<Array<String>>
@@ -498,7 +498,7 @@ class ThemeListFragment : Fragment() {
     }
 
     private fun editTheme(theme: Theme.Custom) {
-        imageLauncher.launch(theme)
+        imageLauncher.launch(CustomThemeActivity.EditorInput.Existing(theme))
     }
 
     private fun editMonetTheme(theme: Theme.Monet) {
