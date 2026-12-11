@@ -340,7 +340,6 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
         landedAllowHan.key, landedAllowAlpha.key, landedAllowSymbol.key,
     )
 
->>>>>>> e1f1ed9e2 (优化(特效设置): 将运行参数更新限定到特效图层)
     val moveMainTextForAltLabel = switch(
         R.string.move_main_text_for_alt_label,
         "move_main_text_for_alt_label",
