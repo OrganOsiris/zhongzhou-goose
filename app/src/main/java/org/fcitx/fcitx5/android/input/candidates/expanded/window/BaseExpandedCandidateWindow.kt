@@ -355,7 +355,6 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
      */
     private var singleFirst = false
 
-    private var attached = false
     private var singleFirstSession = 0L
     private var singleFirstJob: Job? = null
 

@@ -88,7 +88,7 @@ class ThemeSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
             )
             addCategory(
                 R.string.keyboard_category_feedback,
-                keyRippleMode, keyJellyEnabled, keyJellyScale, keyJellyDuration,
+                keyJellyEnabled, keyJellyScale, keyJellyDuration,
                 keyJellyTilt, keyJellyBgSquash,
             )
             addCategory(

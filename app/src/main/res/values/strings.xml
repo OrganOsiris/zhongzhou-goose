@@ -177,9 +177,6 @@
     <string name="random_theme_generate">重新随机</string>
     <string name="random_theme_toast">随机主题：%1$d/100（对比度 %2$d，色相 %3$d，饱和度 %4$d，明度 %5$d）</string>
     <string name="toggle_day_night_theme">亮色/暗色主题</string>
-    <string name="key_ripple_mode">按键水波纹</string>
-    <string name="key_ripple_spread">扩散水波纹</string>
-    <string name="key_ripple_key_only">按键内水波纹</string>
     <string name="key_effect_color_random">随机颜色</string>
     <string name="key_effect_color_theme">跟随主题强调色</string>
     <string name="key_effect_color_preview">颜色预览与透明度</string>

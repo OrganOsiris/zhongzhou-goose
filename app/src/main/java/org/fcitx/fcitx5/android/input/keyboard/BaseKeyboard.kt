@@ -1119,9 +1119,6 @@ abstract class BaseKeyboard(
             }
         }
 
-        keyboardWaterRippleView?.setOccluders(
-            keyRows.flatMap { row -> row.children.mapNotNull { it as? KeyView }.toList() }
-        )
         updateAuxBarActions(lastAuxBarActions)
         // Position/key fallbacks can change without changing the mode owner.
         candidateFilterSourceListener?.invoke()

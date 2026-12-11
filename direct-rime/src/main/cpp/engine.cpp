@@ -533,9 +533,6 @@ Snapshot Engine::key(int64_t generation, int sym, int mask, bool release, bool s
         strokeSuppressedReleases_.erase(sym);
         if (strokeKey(sym, mask)) {
             strokeSuppressedReleases_.insert(sym);
-            // Filtered selection still enters librime and may trigger Switcher's save_options.
-            // Preserve the same post-operation flush as the ordinary process_key path.
-            flushNotifiedSaveOptions();
             return snapshot(generation, true, inputStatistics);
         }
         // A fresh non-filter key starts a new root identity, even if its rendered text is equal.
