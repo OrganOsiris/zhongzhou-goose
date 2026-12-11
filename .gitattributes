@@ -1,3 +1,8 @@
 # Unified patch context uses a single space for an otherwise empty line.
 patches/*.patch -whitespace
 app/src/main/assets/clearurls/* text eol=lf
+
+# The stroke generator and APK verifier hash these exact bytes.
+tools/stroke-data/sources/stroke.dict.yaml text eol=lf
+tools/stroke-data/sources/stroke-order.tsv text eol=lf
+native/rime-data/stroke-filter.tsv text eol=lf
