@@ -6,3 +6,7 @@ app/src/main/assets/clearurls/* text eol=lf
 tools/stroke-data/sources/stroke.dict.yaml text eol=lf
 tools/stroke-data/sources/stroke-order.tsv text eol=lf
 native/rime-data/stroke-filter.tsv text eol=lf
+
+# Preserve the exact source bytes of vendored Foxy lookup scripts.
+app/src/main/assets/bundled/js-apps/zdic-foxy.js -text
+app/src/main/assets/bundled/js-apps/baidu-baike-foxy.js -text
