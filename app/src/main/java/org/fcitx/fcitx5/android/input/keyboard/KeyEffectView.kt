@@ -987,8 +987,15 @@ class KeyEffectView @JvmOverloads constructor(
             val nx = -ty
             val ny = tx
             // 蛇形起伏：两端为 0，中段摆动，龙身不是一根直管子
-            val wave = sin(u * TWO_PI * 1.6f + phase) * maxWidth * 0.40f * (4f * u * (1f - u))
-            val width = maxWidth * sqrt(u) * (1f - 0.18f * u * u)
+            val wave = sin(u * TWO_PI * 1.6f + phase) * maxWidth * 0.34f * (4f * u * (1f - u))
+            // 体型：尾尖收细 → 中段最壮 → 颈部略收，避免整条像直管子
+            val profile = if (u < 0.5f) {
+                0.08f + 0.92f * sin(u / 0.5f * (PI_F / 2f))
+            } else {
+                val neck = (u - 0.5f) / 0.5f
+                1f - 0.36f * neck * neck * (3f - 2f * neck)
+            }
+            val width = maxWidth * profile
             dragonX[i] = px + nx * wave
             dragonY[i] = py + ny * wave
             dragonNx[i] = nx
@@ -1017,7 +1024,7 @@ class KeyEffectView @JvmOverloads constructor(
         canvas.drawPath(dragonDetailPath, strokePaint)
         strokePaint.shader = null
 
-        // 龙身：中心线两侧各偏移半个宽度，尾端收成尖
+        // 龙身外轮廓：中心线两侧各偏移半个宽度，尾端收成尖
         dragonBodyPath.reset()
         dragonBodyPath.moveTo(
             dragonX[0] + dragonNx[0] * dragonW[0] * 0.5f,
@@ -1036,6 +1043,78 @@ class KeyEffectView @JvmOverloads constructor(
             )
         }
         dragonBodyPath.close()
+
+        val tailTx = -dragonNy[0]
+        val tailTy = dragonNx[0]
+
+        // 尾鳍：尾端向后展开的火焰状分叉，垫在龙身下面
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+        paint.color = colorAlpha(maneTone, 205)
+        dragonDetailPath.reset()
+        val tailBackX = dragonX[0] - tailTx * maxWidth * 0.95f
+        val tailBackY = dragonY[0] - tailTy * maxWidth * 0.95f
+        dragonDetailPath.moveTo(
+            dragonX[0] + dragonNx[0] * dragonW[0] * 0.35f,
+            dragonY[0] + dragonNy[0] * dragonW[0] * 0.35f
+        )
+        dragonDetailPath.quadTo(
+            dragonX[0] - tailTx * maxWidth * 0.35f + dragonNx[0] * maxWidth * 0.62f,
+            dragonY[0] - tailTy * maxWidth * 0.35f + dragonNy[0] * maxWidth * 0.62f,
+            tailBackX, tailBackY
+        )
+        dragonDetailPath.quadTo(
+            dragonX[0] - tailTx * maxWidth * 0.35f - dragonNx[0] * maxWidth * 0.62f,
+            dragonY[0] - tailTy * maxWidth * 0.35f - dragonNy[0] * maxWidth * 0.62f,
+            dragonX[0] - dragonNx[0] * dragonW[0] * 0.35f,
+            dragonY[0] - dragonNy[0] * dragonW[0] * 0.35f
+        )
+        dragonDetailPath.close()
+        canvas.drawPath(dragonDetailPath, paint)
+
+        // 四肢：侧视只画近侧两条短爪，根部压在龙身下面
+        if (maxWidth > 6f) {
+            strokePaint.shader = null
+            strokePaint.strokeCap = Paint.Cap.ROUND
+            for (u in floatArrayOf(0.34f, 0.62f)) {
+                val i = (steps * u).toInt().coerceIn(1, steps - 1)
+                val nx = dragonNx[i]
+                val ny = dragonNy[i]
+                val tx = -ny
+                val ty = nx
+                val w = dragonW[i]
+                val rootX = dragonX[i] + nx * w * 0.25f
+                val rootY = dragonY[i] + ny * w * 0.25f
+                val outX = nx * 0.86f - tx * 0.5f
+                val outY = ny * 0.86f - ty * 0.5f
+                val len = w * 1.15f
+                val elbowX = rootX + outX * len * 0.62f
+                val elbowY = rootY + outY * len * 0.62f
+                val clawX = elbowX + outX * len * 0.55f - tx * len * 0.18f
+                val clawY = elbowY + outY * len * 0.55f - ty * len * 0.18f
+                strokePaint.strokeWidth = max(1.4f, w * 0.32f)
+                strokePaint.color = colorAlpha(deepTone, 235)
+                dragonDetailPath.reset()
+                dragonDetailPath.moveTo(rootX, rootY)
+                dragonDetailPath.lineTo(elbowX, elbowY)
+                dragonDetailPath.lineTo(clawX, clawY)
+                canvas.drawPath(dragonDetailPath, strokePaint)
+                // 三爪
+                strokePaint.strokeWidth = max(1f, w * 0.12f)
+                strokePaint.color = colorAlpha(lightTone, 220)
+                val clawLen = max(2.2f, w * 0.42f)
+                dragonDetailPath.reset()
+                for (k in -1..1) {
+                    val spreadX = outX + tx * 0.55f * k
+                    val spreadY = outY + ty * 0.55f * k
+                    dragonDetailPath.moveTo(clawX, clawY)
+                    dragonDetailPath.lineTo(clawX + spreadX * clawLen, clawY + spreadY * clawLen)
+                }
+                canvas.drawPath(dragonDetailPath, strokePaint)
+            }
+        }
+
+        // 龙身填充：尾部透明 → 主色 → 亮色，越靠头越亮
         paint.shader = LinearGradient(
             scratchTail[0], scratchTail[1], scratchHead[0], scratchHead[1],
             intArrayOf(
@@ -1049,28 +1128,97 @@ class KeyEffectView @JvmOverloads constructor(
         canvas.drawPath(dragonBodyPath, paint)
         paint.shader = null
 
-        // 背鳍：沿龙背一簇簇小三角
+        // 以下细节都裁剪在龙身轮廓内，避免鳞片、腹纹溢出
+        canvas.save()
+        canvas.clipPath(dragonBodyPath)
+
+        // 腹甲：靠腹侧的一排短横带
+        strokePaint.shader = null
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        strokePaint.strokeWidth = max(1f, maxWidth * 0.075f)
+        strokePaint.color = colorAlpha(lightTone, 150)
+        val plateStep = max(3, steps / 18)
+        var pi = plateStep
+        while (pi < steps) {
+            val nx = dragonNx[pi]
+            val ny = dragonNy[pi]
+            val w = dragonW[pi]
+            dragonDetailPath.reset()
+            dragonDetailPath.moveTo(dragonX[pi] + nx * w * 0.02f, dragonY[pi] + ny * w * 0.02f)
+            dragonDetailPath.lineTo(dragonX[pi] + nx * w * 0.4f, dragonY[pi] + ny * w * 0.4f)
+            canvas.drawPath(dragonDetailPath, strokePaint)
+            pi += plateStep
+        }
+
+        // 鳞片：两排交错半圆，沿龙身铺开
+        strokePaint.strokeWidth = max(1f, maxWidth * 0.05f)
+        val scaleStep = max(2, steps / 14)
+        for (row in 0..1) {
+            var si = 1 + row * scaleStep / 2
+            while (si < steps - 1) {
+                val nx = dragonNx[si]
+                val ny = dragonNy[si]
+                val tx = -ny
+                val ty = nx
+                val w = dragonW[si]
+                val offset = if (row == 0) -w * 0.18f else w * 0.18f
+                val cx = dragonX[si] + nx * offset
+                val cy = dragonY[si] + ny * offset
+                val r = max(1.2f, w * 0.2f)
+                dragonDetailPath.reset()
+                dragonDetailPath.moveTo(cx - tx * r, cy - ty * r)
+                dragonDetailPath.quadTo(
+                    cx + nx * r * 0.85f, cy + ny * r * 0.85f,
+                    cx + tx * r, cy + ty * r
+                )
+                strokePaint.color = colorAlpha(lightTone, 85)
+                canvas.drawPath(dragonDetailPath, strokePaint)
+                si += scaleStep
+            }
+        }
+        canvas.restore()
+
+        // 背鳍：沿背部连成一条连续锯齿鳍，而不是一簇孤立三角
+        paint.style = Paint.Style.FILL
+        paint.color = colorAlpha(maneTone, 220)
         dragonDetailPath.reset()
-        var i = (steps * 0.16f).toInt().coerceAtLeast(1)
-        val spikeStep = max(2, steps / 8)
-        while (i < steps - 1) {
-            val w = dragonW[i]
-            val bx = dragonX[i]
-            val by = dragonY[i]
-            val nx = dragonNx[i]
-            val ny = dragonNy[i]
+        var crestStarted = false
+        val crestStep = max(2, steps / 9)
+        val crestEnd = (steps * 0.97f).toInt().coerceAtMost(steps - 1)
+        var ci = (steps * 0.1f).toInt().coerceAtLeast(1)
+        while (ci < crestEnd) {
+            val nx = dragonNx[ci]
+            val ny = dragonNy[ci]
             val tx = -ny
             val ty = nx
-            val base = w * 0.5f
-            val height = w * (0.75f + 0.45f * sin(i * 1.7f + phase))
-            dragonDetailPath.moveTo(bx + nx * base - tx * w * 0.35f, by + ny * base - ty * w * 0.35f)
-            dragonDetailPath.lineTo(bx + nx * (base + height), by + ny * (base + height))
-            dragonDetailPath.lineTo(bx + nx * base + tx * w * 0.35f, by + ny * base + ty * w * 0.35f)
-            dragonDetailPath.close()
-            i += spikeStep
+            val w = dragonW[ci]
+            val base = w * 0.44f
+            // 背鳍在背侧（与腹部横纹相反的一侧）
+            val bx = dragonX[ci] - nx * base
+            val by = dragonY[ci] - ny * base
+            if (!crestStarted) {
+                dragonDetailPath.moveTo(bx - tx * w * 0.22f, by - ty * w * 0.22f)
+                crestStarted = true
+            }
+            dragonDetailPath.lineTo(bx, by)
+            val next = (ci + crestStep).coerceAtMost(crestEnd)
+            val mid = (ci + next) / 2
+            val mw = dragonW[mid]
+            val tip = mw * (0.55f + 0.35f * sin(mid * 1.7f + phase))
+            dragonDetailPath.lineTo(
+                dragonX[mid] - dragonNx[mid] * (mw * 0.44f + tip),
+                dragonY[mid] - dragonNy[mid] * (mw * 0.44f + tip)
+            )
+            ci = next
         }
-        paint.color = colorAlpha(maneTone, 217)
-        canvas.drawPath(dragonDetailPath, paint)
+        if (crestStarted) {
+            dragonDetailPath.lineTo(
+                dragonX[crestEnd] - dragonNx[crestEnd] * dragonW[crestEnd] * 0.44f,
+                dragonY[crestEnd] - dragonNy[crestEnd] * dragonW[crestEnd] * 0.44f
+            )
+            dragonDetailPath.close()
+            canvas.drawPath(dragonDetailPath, paint)
+        }
 
         // 龙头（鬃毛、角、须、眼）
         curve.tangentAt(headDist, scratchPoint)

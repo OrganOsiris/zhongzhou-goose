@@ -457,8 +457,18 @@ object ThemeManager {
                 val previous = withContext(Dispatchers.Main.immediate) {
                     customThemes.firstOrNull { it.name == (oldName ?: theme.name) }
                 }
+                // 编辑已有皮肤时，深浅极性不能被编辑器改掉；「深色按键」开关会用模板重建主题，
+                // 顺带丢掉 pairedFrom，导致成对皮肤保存后被拆成两张独立皮肤。
+                val toSave = if (previous != null && (oldName == null || oldName == theme.name)) {
+                    theme.copy(
+                        isDark = previous.isDark,
+                        pairedFrom = theme.pairedFrom ?: previous.pairedFrom
+                    )
+                } else {
+                    theme
+                }
                 val saved = withContext(Dispatchers.IO) {
-                    ThemeFilesManager.saveEditedTheme(theme, cropped, source)
+                    ThemeFilesManager.saveEditedTheme(toSave, cropped, source)
                 }
                 val retained = withContext(Dispatchers.Main.immediate) {
                     publishSavedTheme(saved)
