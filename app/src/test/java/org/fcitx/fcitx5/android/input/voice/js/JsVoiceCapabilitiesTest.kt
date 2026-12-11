@@ -72,6 +72,7 @@ class JsVoiceCapabilitiesTest {
             assertTrue(app["http"]!!.jsonObject["stream"]!!.jsonPrimitive.boolean)
             assertFalse(app["http"]!!.jsonObject["post"]!!.jsonPrimitive.boolean)
             assertTrue(app["websocket"]!!.jsonObject["onMessage"]!!.jsonPrimitive.boolean)
+            assertTrue(app["websocket"]!!.jsonObject["sendWithSecret"]!!.jsonPrimitive.boolean)
             assertFalse(app["voice"]!!.jsonObject["final"]!!.jsonPrimitive.boolean)
             assertFalse(app["crypto"]!!.jsonObject["hmacSha1Base64"]!!.jsonPrimitive.boolean)
             assertFalse(app["services"]!!.jsonObject["list"]!!.jsonPrimitive.boolean)

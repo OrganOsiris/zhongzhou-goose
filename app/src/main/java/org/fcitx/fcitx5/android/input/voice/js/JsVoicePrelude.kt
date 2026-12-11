@@ -40,6 +40,7 @@ var __streamHandlers = { chunk: null, end: null, error: null };
 var __native = {
   locale: __n_locale, wsConnect: __n_wsConnect, wsWaitOpen: __n_wsWaitOpen, wsSend: __n_wsSend,
   wsSendBinary: __n_wsSendBinary, wsSendGzipFrame: __n_wsSendGzipFrame, wsClose: __n_wsClose,
+  wsSendWithSecret: __n_wsSendWithSecret,
   httpPost: __n_httpPost, concatBase64: __n_concatBase64, wavBase64: __n_wavBase64, utf8Base64: __n_utf8Base64,
   base64Utf8: __n_base64Utf8, byteLength: __n_byteLength, sliceBase64: __n_sliceBase64,
   readUInt8: __n_readUInt8, readInt32BE: __n_readInt32BE, gunzipUtf8: __n_gunzipUtf8,
@@ -177,6 +178,9 @@ var foxy = {
     },
     waitOpen: function (socket) { return __native.wsWaitOpen(__str(socket)); },
     send: function (socket, text) { return __native.wsSend(__str(socket), String(text)); },
+    sendWithSecret: function (socket, secretField, marker, jsonText) {
+      return __native.wsSendWithSecret(__str(socket), __str(secretField), __str(marker), __str(jsonText));
+    },
     sendBinary: function (socket, base64) { return __native.wsSendBinary(__str(socket), __str(base64)); },
     sendGzipFrame: function (socket, prefixB64, payloadB64) {
       return __native.wsSendGzipFrame(__str(socket), __str(prefixB64), __str(payloadB64));
@@ -288,6 +292,7 @@ var foxy = {
     websocket: {
       authorize: __hasAppApi || __hasVoiceApi, connect: __hasAppApi || __hasVoiceApi,
       waitOpen: __hasAppApi || __hasVoiceApi, send: __hasAppApi || __hasVoiceApi,
+      sendWithSecret: __hasAppApi || __hasVoiceApi,
       sendBinary: __hasAppApi || __hasVoiceApi, sendGzipFrame: __hasAppApi || __hasVoiceApi,
       close: __hasAppApi || __hasVoiceApi, onMessage: __hasAppApi,
       onBinary: __hasAppApi, onError: __hasAppApi, onClose: __hasAppApi

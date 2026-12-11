@@ -413,6 +413,7 @@ internal object JsVoiceStubNatives {
         js.hostFunction("__n_wsConnect") { throw IllegalStateException("network is not available here") }
         js.hostFunction("__n_wsWaitOpen") { null }
         js.hostFunction("__n_wsSend") { null }
+        js.hostFunction("__n_wsSendWithSecret") { throw IllegalStateException("network is not available here") }
         js.hostFunction("__n_wsSendBinary") { null }
         js.hostFunction("__n_wsSendGzipFrame") { null }
         js.hostFunction("__n_wsClose") { null }
@@ -481,6 +482,7 @@ internal class JsVoiceNet(
         http = http,
         authorizeUrl = { policy.checkUrl(it) },
         authorizeSend = { policy.requireApproval() },
+        secret = secretFor,
         headers = { secretField, authHeader, authPrefix, headersJson ->
             JsVoiceHeaders.build(
                 secretField = secretField,

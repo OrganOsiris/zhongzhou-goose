@@ -221,6 +221,11 @@ internal object JsApps {
                     headersJson = headersJson,
                 )
             },
+            secret = { field ->
+                requirePermission("network.request")
+                require(fields.any { it.key == field && it.isSecret }) { "Undeclared credential" }
+                JsVoiceSettingsStore.secret(spec.id, field)
+            },
             receive = { inbound ->
                 val accepted = wsEvents.trySend(inbound).isSuccess
                 if (!accepted && !closed) {
