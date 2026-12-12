@@ -125,7 +125,7 @@ class IconThemeSlotCatalogTest {
         }
     }
 
-    @Test fun watercolorLookupIconsAndSpaceKeepTheSuppliedSvgAndOtherIcons() {
+    @Test fun watercolorToolIconsAndSpaceKeepTheSuppliedSvgAndOtherIcons() {
         val assets = File("src/main/assets/bundled")
             .takeIf { it.isDirectory } ?: File("app/src/main/assets/bundled")
         val text = File(assets, "icon_themes/水彩.json").readText().replace("\r\n", "\n")
@@ -133,6 +133,7 @@ class IconThemeSlotCatalogTest {
         val sources = mapOf(
             "toolbar.js_app.zdic_lookup" to "zdic-toolbar.svg",
             "toolbar.js_app.baidu_baike" to "baidu-baike-toolbar-v2-adjusted.svg",
+            "toolbar.js_app.today" to "today-toolbar-red-outlined.svg",
             "keys.space" to "U+537F.svg",
         )
         for ((slot, source) in sources) {
@@ -149,7 +150,7 @@ class IconThemeSlotCatalogTest {
         java.util.zip.ZipFile(File(assets, "skins/watercolor.tgskin")).use { archive ->
             val packaged = archive.getInputStream(archive.getEntry("icons/icon_theme.json"))
                 .bufferedReader(Charsets.UTF_8).use { it.readText() }
-            assertEquals("The installed package must contain the same three icons", text, packaged)
+            assertEquals("The installed package must contain the same tool and space icons", text, packaged)
         }
     }
 

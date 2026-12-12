@@ -70,7 +70,7 @@ object BundledPresets {
     private val assetSizes = mapOf(
         "bundled/icon_themes/谷歌.json" to setOf(68073),
         // 成套主题：保留既有登记、HEAD 资源及本轮已安装旧包的字节数。
-        "bundled/icon_themes/水彩.json" to setOf(183743, 188289, 262232, 264678, 269247, 266801, 272667, 272801, 273016, 272705, 272839),
+        "bundled/icon_themes/水彩.json" to setOf(183743, 188289, 262232, 264678, 269247, 266801, 272667, 272801, 273016, 272705, 272839, 289976, 290112),
         "bundled/themes/水彩.json" to setOf(838, 817, 844),
         "bundled/themes/Caramel Dawn.json" to setOf(821, 847),
         "bundled/themes/Caramel Ember.json" to setOf(849, 875),
@@ -102,6 +102,9 @@ object BundledPresets {
             // Previous watercolor.tgskin icon entry (LF) and its checked-out JSON (CRLF).
             "ee97107157face6e5defc8ca4219d856c9cf1fca2f4abf0cc47e573795b950ca",
             "c4e00e99c41f34f91db38213d7b2cdc791df33cc8c87dfcd42d6a4086497b0dd",
+            // Previous watercolor.tgskin entry before Today (LF), and its checked-out JSON (CRLF).
+            "340d9e5bf65dbceb4105535c7b56611856f9e9a3c0b23bd3d7549c59cb09c41c",
+            "7efa23aa5eb00f7cac93fdeaf1dde721e928ce8a80555fd15b94d9a42035bc32",
         ),
         "bundled/keyboard_layouts/TextKeyboardLayout.普蓝.json" to setOf("d0ca164a1f9e797026b0fb11b7bc90c2189be50ccde05d8853373778c6f69a48"),
         "bundled/keyboard_layouts/TextKeyboardLayout.水彩.json" to setOf("f3133c7393aee97e4febdfee6bb9f9d86734c74b4708e17e320c26f619fdcd97"),

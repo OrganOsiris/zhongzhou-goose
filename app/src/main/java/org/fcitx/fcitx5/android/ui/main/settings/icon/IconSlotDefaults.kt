@@ -55,6 +55,7 @@ internal fun getDefaultIconResForSlot(slot: String): Int = when (slot) {
     "toolbar.js_app.bilibili_translate" -> R.drawable.ic_bilibili_24
     "toolbar.js_app.zdic_lookup" -> R.drawable.ic_zdic_24
     "toolbar.js_app.baidu_baike" -> R.drawable.ic_baidu_baike_24
+    "toolbar.js_app.today" -> R.drawable.ic_today_24
     "toolbar.clipboard" -> R.drawable.ic_clipboard
     "toolbar.more" -> R.drawable.ic_baseline_more_horiz_24
     "toolbar.language_switch" -> R.drawable.ic_language_switch_zh

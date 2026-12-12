@@ -10,3 +10,4 @@ native/rime-data/stroke-filter.tsv text eol=lf
 # Preserve the exact source bytes of vendored Foxy lookup scripts.
 app/src/main/assets/bundled/js-apps/zdic-foxy.js -text
 app/src/main/assets/bundled/js-apps/baidu-baike-foxy.js -text
+app/src/main/assets/bundled/js-apps/today-foxy.js -text

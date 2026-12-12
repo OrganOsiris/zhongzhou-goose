@@ -88,6 +88,7 @@ internal object JsVoiceProviders {
         ),
         BundledAppAsset("zdic-foxy"),
         BundledAppAsset("baidu-baike-foxy"),
+        BundledAppAsset("today-foxy"),
     )
 
     private fun builtInSpecs(): List<Spec> = listOf(

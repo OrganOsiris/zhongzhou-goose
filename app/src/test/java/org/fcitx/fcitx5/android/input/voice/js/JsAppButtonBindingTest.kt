@@ -34,10 +34,11 @@ class JsAppButtonBindingTest {
         assertEquals("toolbar.js_app.bilibili_translate", action.iconSlot)
     }
 
-    @Test fun lookupButtonsUseDedicatedIconsOnlyForTheirExactPluginAndAppPair() {
+    @Test fun bundledToolsUseDedicatedIconsOnlyForTheirExactPluginAndAppPair() {
         for ((pluginId, appId, icon) in listOf(
             Triple("js:zdic-foxy", "zdic_lookup", R.drawable.ic_zdic_24),
             Triple("js:baidu-baike-foxy", "baidu_baike", R.drawable.ic_baidu_baike_24),
+            Triple("js:today-foxy", "today", R.drawable.ic_today_24),
         )) {
             val target = JsAppButtonBinding.Target(pluginId, appId)
             val id = requireNotNull(JsAppButtonBinding.encode(pluginId, appId))
@@ -54,6 +55,8 @@ class JsAppButtonBindingTest {
             "js:other-plugin" to "baidu_baike",
             "js:zdic-foxy" to "baidu_baike",
             "js:baidu-baike-foxy" to "zdic_lookup",
+            "js:other-plugin" to "today",
+            "js:today-foxy" to "zdic_lookup",
         )) {
             val action = JsAppButtonAction(pluginId, appId)
             assertEquals(R.drawable.ic_baseline_code_24, action.defaultIcon)

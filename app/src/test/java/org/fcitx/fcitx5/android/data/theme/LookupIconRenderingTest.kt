@@ -67,6 +67,7 @@ class LookupIconRenderingTest {
         for ((name, resource) in listOf(
             "zdic-toolbar-default.svg" to R.drawable.ic_zdic_24,
             "baidu-baike-toolbar-default.svg" to R.drawable.ic_baidu_baike_24,
+            "today-toolbar-default.svg" to R.drawable.ic_today_24,
         )) {
             val expected = svgBitmap(source(name), 192, 192)
             val actual = drawableBitmap(requireNotNull(AppCompatResources.getDrawable(context, resource)), 192, 192)
@@ -88,6 +89,7 @@ class LookupIconRenderingTest {
             for ((slot, name) in mapOf(
                 "toolbar.js_app.zdic_lookup" to "zdic-toolbar.svg",
                 "toolbar.js_app.baidu_baike" to "baidu-baike-toolbar-v2-adjusted.svg",
+                "toolbar.js_app.today" to "today-toolbar-red-outlined.svg",
                 "keys.space" to "U+537F.svg",
             )) {
                 val (drawable, tintWithTheme) = if (slot == "keys.space") {

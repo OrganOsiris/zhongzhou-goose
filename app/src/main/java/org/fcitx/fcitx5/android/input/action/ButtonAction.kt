@@ -997,6 +997,7 @@ internal data class JsAppButtonAction(
         "js:bilibili-translate" to "bilibili_translate" -> "toolbar.js_app.bilibili_translate"
         "js:zdic-foxy" to "zdic_lookup" -> "toolbar.js_app.zdic_lookup"
         "js:baidu-baike-foxy" to "baidu_baike" -> "toolbar.js_app.baidu_baike"
+        "js:today-foxy" to "today" -> "toolbar.js_app.today"
         else -> "toolbar.js_tools"
     }
     override val hasLongPress = true

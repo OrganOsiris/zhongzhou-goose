@@ -16,6 +16,7 @@ internal object JsAppButtonBinding {
                 pluginId == "js:bilibili-translate" && appId == "bilibili_translate" -> R.drawable.ic_bilibili_24
                 pluginId == "js:zdic-foxy" && appId == "zdic_lookup" -> R.drawable.ic_zdic_24
                 pluginId == "js:baidu-baike-foxy" && appId == "baidu_baike" -> R.drawable.ic_baidu_baike_24
+                pluginId == "js:today-foxy" && appId == "today" -> R.drawable.ic_today_24
                 pluginId == JsAppSelection.DEFAULT_PLUGIN_ID && appId == JsAppSelection.DEFAULT_APP_ID ->
                     R.drawable.ic_auto_awesome_24
                 else -> R.drawable.ic_baseline_code_24

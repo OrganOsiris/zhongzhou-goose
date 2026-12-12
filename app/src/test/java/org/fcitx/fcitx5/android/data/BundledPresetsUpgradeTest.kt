@@ -191,9 +191,30 @@ class BundledPresetsUpgradeTest {
         }
     }
 
+    @Test fun watercolorTodayUpgradeReplacesTheOriginalBundleAndKeepsSameLengthEdits() {
+        val assetPath = "bundled/icon_themes/水彩.json"
+        val previous = requireNotNull(javaClass.getResourceAsStream(
+            "/bundled/watercolor-icons-before-today.json.gz"
+        )).use { java.util.zip.GZIPInputStream(it).use { stream -> stream.readBytes() } }
+        assertEquals(289976, previous.size)
+        val current = File("src/main/assets/$assetPath").readText().replace("\r\n", "\n").encodeToByteArray()
+        for (released in listOf(previous, previous.decodeToString().replace("\n", "\r\n").encodeToByteArray())) {
+            val destination = temp.newFile().apply { writeBytes(released) }
+            handled.add("$assetPath#${current.size}")
+            assertEquals(1, install(assetPath, destination, current))
+            assertArrayEquals(current, destination.readBytes())
+            assertEquals(0, install(assetPath, destination, current))
+            val edited = released.decodeToString().replaceFirst("\"水彩\"", "\"自绘\"").encodeToByteArray()
+            assertEquals(released.size, edited.size)
+            destination.writeBytes(edited)
+            assertEquals(0, install(assetPath, destination, current))
+            assertArrayEquals(edited, destination.readBytes())
+        }
+    }
+
     @Test fun releasedFoxyAssetsMigrateFromEveryKnownPreviousSize() {
         val released = mapOf(
-            "bundled/icon_themes/水彩.json" to listOf(183743, 188289, 262232, 264678, 269247, 266801, 272667, 272801, 273016, 272705, 272839),
+            "bundled/icon_themes/水彩.json" to listOf(183743, 188289, 262232, 264678, 269247, 266801, 272667, 272801, 273016, 272705, 272839, 289976, 290112),
             "bundled/icon_themes/普蓝.json" to listOf(62181, 83553, 105328),
             "bundled/keyboard_layouts/TextKeyboardLayout.水彩.json" to listOf(30782, 29432, 34547, 35444),
             "bundled/keyboard_layouts/TextKeyboardLayout.普蓝.json" to listOf(9436, 9902, 13424),

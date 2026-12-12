@@ -174,6 +174,7 @@ data class IconTheme(
             "toolbar.js_app.bilibili_translate",
             "toolbar.js_app.zdic_lookup",
             "toolbar.js_app.baidu_baike",
+            "toolbar.js_app.today",
             "toolbar.voice_input",
             "toolbar.voice_input_active",
             "toolbar.more",
