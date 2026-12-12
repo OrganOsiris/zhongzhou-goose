@@ -11,3 +11,4 @@ native/rime-data/stroke-filter.tsv text eol=lf
 app/src/main/assets/bundled/js-apps/zdic-foxy.js -text
 app/src/main/assets/bundled/js-apps/baidu-baike-foxy.js -text
 app/src/main/assets/bundled/js-apps/today-foxy.js -text
+app/src/test/resources/js/foxy-2048-v1.0.3.js -text
