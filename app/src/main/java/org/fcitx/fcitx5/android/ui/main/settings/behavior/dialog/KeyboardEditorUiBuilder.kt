@@ -27,6 +27,7 @@ import org.fcitx.fcitx5.android.data.theme.IconTheme
 import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorUi
 import org.fcitx.fcitx5.android.ui.main.settings.icon.IconSlotPreviewAdapter
+import org.fcitx.fcitx5.android.ui.main.settings.icon.bindSelectedIconSlotPreview
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
 import org.fcitx.fcitx5.android.input.keyboard.StickyModifier
 import splitties.dimensions.dp
@@ -269,6 +270,7 @@ class KeyboardEditorUiBuilder(private val activity: android.content.Context) {
             setText(value, false)
         }
         field.addView(input, LinearLayout.LayoutParams(-1, -2))
+        field.bindSelectedIconSlotPreview(input)
         parent.addView(field, LinearLayout.LayoutParams(-1, -2))
         return input
     }
