@@ -68,6 +68,11 @@ private fun showTextProcessingMenu(service: FcitxInputMethodService) {
             add(R.string.js_text_service_insert_result to { JsTextProcessing.confirm(service); Unit })
         }
     }
+    // The single idle action is just an unnecessary extra step before the real choices.
+    if (actions.size == 1) {
+        actions.single().second()
+        return
+    }
     val context = SettingsUiPreferences.themedContext(service, SettingsUiPreferences.read(service))
     service.showDialog(MaterialAlertDialogBuilder(context)
         .setTitle(JsTextProcessing.statusLabel(service) ?: service.getString(R.string.js_text_service))

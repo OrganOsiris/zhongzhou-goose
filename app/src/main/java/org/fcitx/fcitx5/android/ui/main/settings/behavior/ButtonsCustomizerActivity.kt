@@ -584,21 +584,17 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                     }
                 if (isFinishing || isDestroyed) return@launch
                 val genericAvailable = TextProcessingAction.id !in configured
-                val labels = buildList {
-                    if (genericAvailable) add(getString(R.string.js_text_service_default))
-                    addAll(choices.map { it.label + "\n" + it.detail })
-                }
-                if (labels.isEmpty()) {
+                if (!genericAvailable && choices.isEmpty()) {
                     Toast.makeText(this@ButtonsCustomizerActivity, R.string.js_text_service_none, Toast.LENGTH_SHORT).show()
                     return@launch
                 }
-                MaterialAlertDialogBuilder(this@ButtonsCustomizerActivity)
-                    .setTitle(R.string.js_text_service_choose)
-                    .setItems(labels.toTypedArray()) { _, index ->
-                        if (genericAvailable && index == 0) {
+                JsServiceModePicker.create(this@ButtonsCustomizerActivity, choices,
+                    includeDefault = genericAvailable,
+                ) { choice ->
+                    if (!isFinishing && !isDestroyed) {
+                        if (choice == null) {
                             selected(ConfigurableButton(TextProcessingAction.id))
                         } else {
-                            val choice = choices[index - if (genericAvailable) 1 else 0]
                             selected(ConfigurableButton(
                                 id = requireNotNull(JsServiceModeBinding.encode(
                                     choice.target.pluginId, choice.target.serviceId, choice.target.modeId,
@@ -607,8 +603,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                             ))
                         }
                     }
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show()
+                }.show()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

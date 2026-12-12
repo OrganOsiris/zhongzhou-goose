@@ -54,7 +54,53 @@ class JsServiceModeBindingTest {
         assertEquals(3, choices.size)
         assertTrue(choices.all { it.label == "English · Provider" })
         assertTrue(choices.all { it.detail.contains(it.target.serviceId) })
-        assertEquals(choices, JsServiceModeBinding.choices(listOf(first, otherService, second)))
+        assertEquals(choices.map { it.target }.toSet(),
+            JsServiceModeBinding.choices(listOf(first, otherService, second)).map { it.target }.toSet())
+        assertTrue(choices.all { it.modeLabel == "English" })
+        assertTrue(choices.all { it.pluginLabel == "Provider" })
+        assertTrue(choices.all { it.serviceLabel == "Translation" })
+    }
+
+    @Test fun providerServiceAndModeDeclarationOrderSurvivesEqualOrAlphabeticallyReversedLabels() {
+        val declaredModes = listOf(JsServiceInputMode("zulu", "Zulu"),
+            JsServiceInputMode("alpha", "Alpha"), JsServiceInputMode("middle", "Middle"))
+        val first = descriptor("js:z-provider", "text.z-service", declaredModes)
+            .copy(pluginLabel = "Zulu provider", label = "Zulu service")
+        val second = descriptor("js:z-provider", "text.a-service", declaredModes.take(2))
+            .copy(pluginLabel = "Zulu provider", label = "Alpha service")
+        val third = descriptor("js:a-provider", "text.a-service", declaredModes.take(1))
+            .copy(pluginLabel = "Alpha provider", label = "Alpha service")
+        val choices = JsServiceModeBinding.choices(listOf(first, second, third, first))
+        assertEquals(listOf(
+            JsServiceModeBinding.Target("js:z-provider", "text.z-service", "zulu"),
+            JsServiceModeBinding.Target("js:z-provider", "text.z-service", "alpha"),
+            JsServiceModeBinding.Target("js:z-provider", "text.z-service", "middle"),
+            JsServiceModeBinding.Target("js:z-provider", "text.a-service", "zulu"),
+            JsServiceModeBinding.Target("js:z-provider", "text.a-service", "alpha"),
+            JsServiceModeBinding.Target("js:a-provider", "text.a-service", "zulu"),
+        ), choices.map { it.target })
+        assertEquals(listOf("Zulu", "Alpha", "Middle", "Zulu", "Alpha", "Zulu"), choices.map { it.modeLabel })
+        assertEquals("Zulu provider", choices.first().pluginLabel)
+        assertEquals("Zulu service", choices.first().serviceLabel)
+        choices.forEach { choice ->
+            val target = choice.target
+            val command = requireNotNull(JsServiceModeBinding.encode(target.pluginId, target.serviceId, target.modeId))
+            assertEquals(target, JsServiceModeBinding.decode(command))
+            assertEquals(target, (ButtonAction.fromId(command) as JsServiceModeButtonAction).target)
+        }
+    }
+
+    @Test fun emptyProviderOrServiceLabelsFallbackWithoutChangingTheTarget() {
+        val choice = JsServiceModeBinding.choices(listOf(
+            descriptor("js:plain-provider", "text.assist", listOf(JsServiceInputMode("polish", "润色")))
+                .copy(pluginLabel = "", label = ""),
+        )).single()
+        assertEquals("润色", choice.modeLabel)
+        assertEquals("js:plain-provider", choice.pluginLabel)
+        assertEquals("text.assist", choice.serviceLabel)
+        assertEquals(JsServiceModeBinding.Target("js:plain-provider", "text.assist", "polish"), choice.target)
+        assertEquals("润色 · js:plain-provider", choice.label)
+        assertTrue(choice.detail.contains("js:plain-provider/text.assist/polish"))
     }
 
     @Test fun pickerDoesNotSynthesizeAbsentOrExplicitlyDisabledInputModes() {

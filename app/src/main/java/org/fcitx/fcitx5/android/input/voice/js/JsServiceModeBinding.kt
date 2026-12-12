@@ -6,7 +6,6 @@ import kotlinx.coroutines.withContext
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.util.Locale
 
 /** Stable identity for a keyboard mode, independent of catalog order or translated labels. */
 internal object JsServiceModeBinding {
@@ -14,7 +13,10 @@ internal object JsServiceModeBinding {
     private val MODE_ID = Regex("[a-z0-9][a-z0-9._-]{0,63}")
 
     data class Target(val pluginId: String, val serviceId: String, val modeId: String)
-    data class Choice(val target: Target, val label: String, val detail: String)
+    data class Choice(
+        val target: Target, val label: String, val detail: String,
+        val modeLabel: String, val pluginLabel: String, val serviceLabel: String,
+    )
 
     fun encode(pluginId: String, serviceId: String, modeId: String): String? {
         val rawPluginId = pluginId.removePrefix(JsVoicePluginMeta.PROVIDER_ID_PREFIX)
@@ -48,12 +50,13 @@ internal object JsServiceModeBinding {
             Choice(
                 target = Target(descriptor.pluginId, descriptor.serviceId, mode.id),
                 label = "${mode.label} · $provider",
+                modeLabel = mode.label,
+                pluginLabel = provider,
+                serviceLabel = descriptor.label.ifBlank { descriptor.serviceId },
                 detail = "${descriptor.label.ifBlank { descriptor.serviceId }}\n${descriptor.pluginId}/${descriptor.serviceId}/${mode.id}",
             )
         }
-    }.distinctBy { it.target }.sortedWith(compareBy(
-        { it.label.lowercase(Locale.ROOT) }, { it.target.pluginId }, { it.target.serviceId }, { it.target.modeId },
-    ))
+    }.distinctBy { it.target }
 
     private fun encodePart(value: String): String =
         URLEncoder.encode(value, StandardCharsets.UTF_8.name())
