@@ -354,6 +354,101 @@ class JsAppFloatingPanelTest {
         assertAboveKeyboard(dialog, keyboard)
     }
 
+    @Test fun blankPanelTouchesDoNotOpenDropdownsAndEachSelectorKeepsItsOwnHitBounds() = withPanel { dialog, _, _ ->
+        dialog.render(Json.parseToJsonElement("""{"maxWidth":340,"maxHeight":360,"layout":{"type":"column","children":[
+            {"type":"select","id":"first","label":"用途","height":36,"value":"A","options":["A","B"]},
+            {"type":"spacer","id":"blank","height":40},
+            {"type":"select","id":"second","label":"服务","height":36,"value":"C","options":["C","D"]},
+            {"type":"input","id":"input","value":"草稿","height":48}]}}""").jsonObject)
+        shadowOf(Looper.getMainLooper()).idle()
+        val root = dialog.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        val selectors = descendants(root).filterIsInstance<MaterialAutoCompleteTextView>()
+        val blank = descendants(root).single { it.tag == "blank" }
+        fun tap(x: Float, y: Float) {
+            val now = android.os.SystemClock.uptimeMillis()
+            for ((index, action) in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).withIndex()) {
+                val event = MotionEvent.obtain(now, now + index * 20L, action, x, y, 0)
+                root.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        fun tapViewAt(view: View, x: Float, y: Float) {
+            val origin = IntArray(2).also(root::getLocationOnScreen)
+            val location = IntArray(2).also(view::getLocationOnScreen)
+            tap(location[0] - origin[0] + x, location[1] - origin[1] + y)
+        }
+        tap(2f, 2f)
+        assertTrue("Panel padding must not open a selector", selectors.none { it.isPopupShowing })
+        tapViewAt(blank, blank.width / 2f, blank.height / 2f)
+        assertTrue("A blank spacer must not open a selector", selectors.none { it.isPopupShowing })
+        for (select in selectors) {
+            tapViewAt(select, select.width * 0.75f, select.height / 2f)
+            assertTrue("Tapping a selector must open its own options", select.isPopupShowing)
+            assertTrue("The other selector must stay closed", selectors.filter { it !== select }.none { it.isPopupShowing })
+            select.dismissDropDown()
+            shadowOf(Looper.getMainLooper()).idle()
+            tapViewAt(blank, blank.width / 2f, blank.height / 2f)
+            assertTrue("A blank tap must not reopen the previous selector", selectors.none { it.isPopupShowing })
+        }
+    }
+
+    @Test fun blankHeaderAndFixedActionRowTouchesDoNotOpenBodyDropdownsOrChangeEditor() = withPanel {
+            dialog, service, _ ->
+        val form = Json.parseToJsonElement("""{"maxWidth":340,"maxHeight":360,"layout":{"type":"column","children":[
+            {"type":"header","children":[
+                {"type":"text","text":"插件标题","bold":true,"weight":1},
+                {"type":"button","id":"close","label":"关闭"}]},
+            {"type":"select","id":"purpose","label":"用途","value":"A","options":["A","B"]},
+            {"type":"input","id":"input","value":"保留选区"},
+            {"type":"actions","children":[{"type":"button","id":"send","label":"发送"}]}]}}""")
+            .jsonObject
+        dialog.render(form)
+        dialog.show()
+        shadowOf(Looper.getMainLooper()).idle()
+        val root = dialog.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        val select = descendants(root).filterIsInstance<MaterialAutoCompleteTextView>().single()
+        val header = descendants(root).single { it is JsAppHeaderRow }
+        val actions = descendants(root).single { it is JsAppActionRow }
+        val send = descendants(root).filterIsInstance<com.google.android.material.button.MaterialButton>()
+            .single { it.text == "发送" }
+        assertTrue(header.width > 0 && actions.width > 0)
+        assertTrue(send.left > 0)
+        val editor = descendants(root).filterIsInstance<EditText>().single { it !is MaterialAutoCompleteTextView }
+        editor.requestFocus()
+        editor.setSelection(1, 3)
+        fun tap(view: View, x: Float, y: Float) {
+            val location = IntArray(2).also(view::getLocationOnScreen)
+            val origin = IntArray(2).also(root::getLocationOnScreen)
+            val px = location[0] - origin[0] + x
+            val py = location[1] - origin[1] + y
+            val now = android.os.SystemClock.uptimeMillis()
+            for ((index, action) in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).withIndex()) {
+                val event = MotionEvent.obtain(now, now + index * 20L, action, px, py, 0)
+                root.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        select.performClick()
+        assertTrue(select.isPopupShowing)
+        select.dismissDropDown()
+        shadowOf(Looper.getMainLooper()).idle()
+        val activeEditor = service.jsAppInputConnection
+        tap(header, header.width / 2f, header.height / 2f)
+        assertTrue("Blank title taps must retain editor focus", editor.hasFocus())
+        assertEquals(1, editor.selectionStart)
+        assertEquals(3, editor.selectionEnd)
+        assertFalse("A blank title row must not activate a body selector", select.isPopupShowing)
+        assertSame("Blank title taps must retain the panel editor connection", activeEditor, service.jsAppInputConnection)
+        tap(actions, (send.left / 2f), actions.height / 2f)
+        assertTrue("Blank footer taps must retain editor focus", editor.hasFocus())
+        assertEquals(1, editor.selectionStart)
+        assertEquals(3, editor.selectionEnd)
+        assertFalse("Blank fixed-action space must not activate a body selector", select.isPopupShowing)
+        assertSame("Blank footer taps must retain the panel editor connection", activeEditor, service.jsAppInputConnection)
+    }
+
     @Test fun longPermissionTextScrollsWithoutDraggingThePanel() = withPanel(650) { dialog, _, keyboard ->
         runBlocking {
             val approved = async(start = CoroutineStart.UNDISPATCHED) {

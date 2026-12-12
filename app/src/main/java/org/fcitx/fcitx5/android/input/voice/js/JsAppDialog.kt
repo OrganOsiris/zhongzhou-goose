@@ -452,10 +452,12 @@ internal class JsAppDialog(
                         minHeight = 0; minimumHeight = 0
                         threshold = 0
                         inputType = InputType.TYPE_NULL
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        isCursorVisible = false
                         background = null
                         setSingleLine(true)
                         ellipsize = TextUtils.TruncateAt.END
-                        isCursorVisible = false
                         showSoftInputOnFocus = false
                         setAdapter(object : ArrayAdapter<String>(uiContext, R.layout.js_app_dropdown_item, android.R.id.text1,
                             options.map { it.first }) {
@@ -480,9 +482,18 @@ internal class JsAppDialog(
                     }
                     selectors[id] = input to options
                     val box = fieldBox(input).apply {
-                        endIconMode = TextInputLayout.END_ICON_DROPDOWN_MENU
+                        // The exposed-dropdown delegate treats this display as a focusable editor.
+                        // An explicit arrow keeps focus and selection in the panel's text field.
+                        endIconMode = TextInputLayout.END_ICON_CUSTOM
+                        endIconDrawable = AppCompatResources.getDrawable(uiContext, R.drawable.ic_baseline_arrow_drop_down_24)
+                        setEndIconContentDescription(service.getString(R.string.js_app_open_dropdown))
                         setEndIconTintList(ColorStateList.valueOf(mutedColor))
                         endIconMinSize = dp(32)
+                        setEndIconOnClickListener {
+                            if (isEnabled) {
+                                if (input.isPopupShowing) input.dismissDropDown() else input.showDropDown()
+                            }
+                        }
                     }
                     field(obj, box, defaultHeight = 48)
                 }

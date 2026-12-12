@@ -71,6 +71,8 @@ class JsAppDialogTest {
             assertTrue(boxes.all { it.boxBackgroundMode == TextInputLayout.BOX_BACKGROUND_OUTLINE })
             assertEquals("润色", select.text.toString())
             assertEquals("polish", dialog.values().text("purpose"))
+            assertFalse("A selector display must not take focus from the text editor", select.isFocusable)
+            assertEquals(TextInputLayout.END_ICON_CUSTOM, boxes.first().endIconMode)
             dialog.setValue("purpose", "translate")
             assertEquals("翻译", select.text.toString())
             assertEquals("translate", dialog.values().text("purpose"))
@@ -79,6 +81,49 @@ class JsAppDialogTest {
             assertEquals(send.context.settingsColor(androidx.appcompat.R.attr.colorPrimary), send.backgroundTintList!!.defaultColor)
             assertEquals(0, send.strokeWidth)
             assertTrue(close.strokeWidth > 0)
+        } finally { dialog.dismiss() }
+    }
+
+    @Test fun selectorBoxAndArrowOpenOptionsWithoutMovingEditorFocus() {
+        val service = Robolectric.buildService(FcitxInputMethodService::class.java).get()
+        val dialog = JsAppDialog(service, { _, _ -> }, { service.jsAppInputConnection = null })
+        try {
+            dialog.render(form)
+            dialog.show()
+            val views = descendants(dialog.findViewById(android.R.id.content))
+            val select = views.filterIsInstance<MaterialAutoCompleteTextView>().single()
+            fun tap(target: View, x: Float, y: Float) {
+                val downTime = android.os.SystemClock.uptimeMillis()
+                for ((index, action) in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP).withIndex()) {
+                    val event = android.view.MotionEvent.obtain(
+                        downTime, downTime + index * 20L, action, x, y, 0,
+                    )
+                    target.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            }
+            for (fraction in listOf(0.25f, 0.75f)) {
+                val activeEditor = service.jsAppInputConnection
+                tap(select, select.width * fraction, select.height / 2f)
+                assertTrue("The selector's full field must open its list", select.isPopupShowing)
+                assertFalse("Opening a list must not steal focus from the text editor", select.hasFocus())
+                assertSame(activeEditor, service.jsAppInputConnection)
+                select.dismissDropDown()
+            }
+
+            val inputEditor = service.jsAppInputConnection
+            val box = views.filterIsInstance<TextInputLayout>().first()
+            val arrow = box.findViewById<View>(com.google.android.material.R.id.text_input_end_icon)
+            arrow.performClick()
+            assertTrue("The dedicated arrow must open the same list", select.isPopupShowing)
+            assertSame(inputEditor, service.jsAppInputConnection)
+            arrow.performClick()
+            assertFalse("The arrow must also close an open list", select.isPopupShowing)
+            dialog.setEnabled("purpose", false)
+            tap(select, select.width / 2f, select.height / 2f)
+            arrow.performClick()
+            assertFalse("A disabled selector must keep its list closed", select.isPopupShowing)
         } finally { dialog.dismiss() }
     }
 
