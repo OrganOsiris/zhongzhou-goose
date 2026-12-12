@@ -84,18 +84,24 @@ class KeyJellyEffect(
             drawChildren(canvas)
             return
         }
+        transformAt(canvas, view.width * 0.5f, view.height * 0.5f, drawChildren)
+    }
+
+    fun transformAt(canvas: Canvas, pivotX: Float, pivotY: Float, draw: (Canvas) -> Unit) {
+        if (!isDeformed) {
+            draw(canvas)
+            return
+        }
         val scaleX = 1f + deformation * 0.5f
         val scaleY = max(0.5f, 1f - deformation * bgSquash)
-        val cx = view.width * 0.5f
-        val cy = view.height * 0.5f
         val saved = canvas.save()
         try {
-            canvas.translate(cx, cy)
+            canvas.translate(pivotX, pivotY)
             canvas.rotate(tilt)
             canvas.scale(scaleX, scaleY)
             canvas.rotate(-tilt)
-            canvas.translate(-cx, -cy)
-            drawChildren(canvas)
+            canvas.translate(-pivotX, -pivotY)
+            draw(canvas)
         } finally {
             canvas.restoreToCount(saved)
         }
