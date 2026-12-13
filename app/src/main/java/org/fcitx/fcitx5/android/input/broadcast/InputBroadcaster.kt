@@ -13,6 +13,7 @@ import org.fcitx.fcitx5.android.core.FcitxEvent.PagedCandidateEvent
 import org.fcitx.fcitx5.android.core.FormattedText
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.input.wm.InputWindow
+import org.fcitx.fcitx5.android.utils.P4ViewTiming
 import org.mechdancer.dependency.Dependent
 import org.mechdancer.dependency.DynamicScope
 import org.mechdancer.dependency.ScopeEvent
@@ -55,17 +56,21 @@ class InputBroadcaster : InputUniqueComponent<InputBroadcaster>(InputBroadcaster
         receivers.forEach { it.onImeUpdate(ime) }
     }
 
-    override fun onCandidateUpdate(data: CandidateListEvent.Data) {
-        receivers.forEach { it.onCandidateUpdate(data) }
+    override fun onCandidateUpdate(data: CandidateListEvent.Data) = P4ViewTiming.span("candidate.broadcast.list") {
+        receivers.forEach { receiver ->
+            P4ViewTiming.spanLazy("candidate.receiver.list", { receiver.javaClass.simpleName }) { receiver.onCandidateUpdate(data) }
+        }
     }
 
     override fun onPagedCandidateUpdate(data: PagedCandidateEvent.Data) {
         // One event per receiver, with one shared adaptation for list-only components.
         // A paging receiver must not render a synthetic first-page/highlight state first.
         val list = CandidateListEvent.Data(total = -1, candidates = data.candidates)
-        receivers.forEach {
-            if (it is PagedCandidateReceiver) it.onPagedCandidateUpdate(data)
-            else it.onCandidateUpdate(list)
+        receivers.forEach { receiver ->
+            P4ViewTiming.spanLazy("candidate.receiver.paged", { receiver.javaClass.simpleName }) {
+                if (receiver is PagedCandidateReceiver) receiver.onPagedCandidateUpdate(data)
+                else receiver.onCandidateUpdate(list)
+            }
         }
     }
 

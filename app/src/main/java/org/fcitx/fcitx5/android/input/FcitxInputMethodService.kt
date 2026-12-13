@@ -113,6 +113,7 @@ import org.fcitx.fcitx5.android.utils.ClipboardUriStore
 import org.fcitx.fcitx5.android.utils.Locales
 import org.fcitx.fcitx5.android.utils.LogTag
 import org.fcitx.fcitx5.android.utils.Logx
+import org.fcitx.fcitx5.android.utils.P4ViewTiming
 import org.fcitx.fcitx5.android.utils.alpha
 import org.fcitx.fcitx5.android.utils.forceShowSelf
 import org.fcitx.fcitx5.android.utils.inputMethodManager
@@ -467,23 +468,31 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private fun replaceInputView(theme: Theme): InputView {
         val startedAt = SystemClock.elapsedRealtime()
-        val newInputView = InputView(this, fcitx, theme)
-        setInputView(newInputView)
-        inputDeviceManager.setInputView(newInputView)
-        inputView = newInputView
+        val newInputView = P4ViewTiming.span("view.input.construct", "InputView") {
+            InputView(this, fcitx, theme)
+        }
+        P4ViewTiming.spanLazy("view.input.bind", { "InputView" }, { P4ViewTiming.viewId(newInputView) }) {
+            setInputView(newInputView)
+            inputDeviceManager.setInputView(newInputView)
+            inputView = newInputView
+        }
         Logx.i(LogTag.ColdStart, "replaceInputView duration=${SystemClock.elapsedRealtime() - startedAt}ms")
         return newInputView
     }
 
     private fun replaceCandidateView(theme: Theme): CandidatesView {
-        val newCandidatesView = CandidatesView(this, fcitx, theme)
-        // replace CandidatesView manually
-        contentView.removeView(candidatesView)
-        // put CandidatesView directly under content view
-        contentView.addView(newCandidatesView)
-        inputDeviceManager.setCandidatesView(newCandidatesView)
-        candidatesView = newCandidatesView
-        candidatesView?.onPositionChanged = { inputView?.updateAuxBarPosition() }
+        val newCandidatesView = P4ViewTiming.span("view.candidates.construct", "CandidatesView") {
+            CandidatesView(this, fcitx, theme)
+        }
+        P4ViewTiming.spanLazy("view.candidates.bind", { "CandidatesView" }, { P4ViewTiming.viewId(newCandidatesView) }) {
+            // replace CandidatesView manually
+            contentView.removeView(candidatesView)
+            // put CandidatesView directly under content view
+            contentView.addView(newCandidatesView)
+            inputDeviceManager.setCandidatesView(newCandidatesView)
+            candidatesView = newCandidatesView
+            candidatesView?.onPositionChanged = { inputView?.updateAuxBarPosition() }
+        }
         return newCandidatesView
     }
 

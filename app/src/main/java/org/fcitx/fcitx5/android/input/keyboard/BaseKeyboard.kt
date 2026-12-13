@@ -4,6 +4,8 @@
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import org.fcitx.fcitx5.android.utils.P4ViewTiming
+
 import android.annotation.SuppressLint
 import android.os.Build
 
@@ -183,19 +185,25 @@ abstract class BaseKeyboard(
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        if (changed) cancelStrokeGesture()
-        super.onLayout(changed, left, top, right, bottom)
-        val keys = (if (::keyRows.isInitialized) keyRows else emptyList()).asSequence().flatMap { it.children }.filterIsInstance<KeyView>().toList()
-        val inputView = getService()?.inputView
-        val cornerScale = (inputView?.keyboardCornerScale ?: 1f) *
-            if (layoutVariant.isSplit) 1f - splitGapPercent() else 1f
-        keys.forEach { it.updateCornerScale(cornerScale) }
-        val hints = keys.asSequence().flatMap { it.visibleDirectionalHints() }.toList()
-        val size = if (keys.any { it.hasPatchHintArea }) {
-            hints.map { it.fittingHintSizePx() }.filter { it > 0f }.minOrNull()
-        } else null
-        hints.forEach { it.sharedHintSizePx = size }
-        captureStatisticsLayout()
+        P4ViewTiming.spanLazy("view.keyboard.on_layout", { javaClass.simpleName }, { P4ViewTiming.viewId(this) }) {
+            if (changed) cancelStrokeGesture()
+            super.onLayout(changed, left, top, right, bottom)
+            val keys = (if (::keyRows.isInitialized) keyRows else emptyList()).asSequence().flatMap { it.children }.filterIsInstance<KeyView>().toList()
+            val inputView = getService()?.inputView
+            val cornerScale = (inputView?.keyboardCornerScale ?: 1f) *
+                if (layoutVariant.isSplit) 1f - splitGapPercent() else 1f
+            keys.forEach { it.updateCornerScale(cornerScale) }
+            val hints = keys.asSequence().flatMap { it.visibleDirectionalHints() }.toList()
+            val size = if (keys.any { it.hasPatchHintArea }) {
+                hints.map { it.fittingHintSizePx() }.filter { it > 0f }.minOrNull()
+            } else null
+            hints.forEach { it.sharedHintSizePx = size }
+            captureStatisticsLayout()
+        }
+    }
+
+    override fun draw(canvas: android.graphics.Canvas) {
+        P4ViewTiming.spanLazy("view.keyboard.draw", { javaClass.simpleName }, { P4ViewTiming.viewId(this) }) { super.draw(canvas) }
     }
 
     private fun captureStatisticsLayout() {

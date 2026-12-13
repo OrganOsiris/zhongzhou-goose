@@ -200,7 +200,8 @@ open class HorizontalCandidateViewAdapter(
         holder.update(position + indexOffset, candidate)
     }
 
-    override fun onBindViewHolder(holder: CandidateViewHolder, position: Int, payloads: MutableList<Any>) {
+    override fun onBindViewHolder(holder: CandidateViewHolder, position: Int, payloads: MutableList<Any>) =
+        org.fcitx.fcitx5.android.utils.P4ViewTiming.spanLazy("candidate.bind_payload", { "horizontal" }, { org.fcitx.fcitx5.android.utils.P4ViewTiming.viewId(holder.itemView) }) {
         if (payloads.isNotEmpty() && payloads.all { it === HighlightChanged }) {
             holder.ui.setActive(position == activeIndex)
         } else {
