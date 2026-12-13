@@ -1494,10 +1494,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         // 随机换肤不放在这里：聊天发送后部分 App 会短暂 hide/show 键盘窗口，
         // 导致 onWindowShown 在「同一个输入框」上重复调用。改由 onStartInputView
         // 依据 restarting / 输入目标判定真正的新会话后再触发。
+        inputView?.onFloatingWindowShown()
     }
 
     override fun onWindowHidden() {
         inputView?.clearTypingEffects()
+        inputView?.onFloatingWindowHidden()
         FcitxDaemon.setKeyboardWindowVisible(false)
         super.onWindowHidden()
     }
