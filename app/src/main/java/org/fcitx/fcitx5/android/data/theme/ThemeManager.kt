@@ -474,7 +474,7 @@ object ThemeManager {
                     theme
                 }
                 val saved = withContext(Dispatchers.IO) {
-<<                    ThemeFilesManager.saveEditedTheme(toSave, cropped, source, requireNewName = oldName != theme.name)
+                    ThemeFilesManager.saveEditedTheme(toSave, cropped, source, requireNewName = oldName != theme.name)
                 }
                 val retained = withContext(Dispatchers.Main.immediate) {
                     publishSavedTheme(saved)
