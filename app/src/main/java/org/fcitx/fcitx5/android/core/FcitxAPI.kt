@@ -28,6 +28,9 @@ interface FcitxImmediateState {
     val candidateTabActionContext: CandidateTabActionContext get() = CandidateTabActionContext(inputSession, 0)
     val acceptsInput: Boolean get() = true
 
+    /** The pinned builtin engine implements this option. External engines have no capability flag. */
+    val supportsSingleFirst: Boolean get() = false
+
     val isReady: Boolean
 
     val inputMethodEntryCached: InputMethodEntry
@@ -169,9 +172,6 @@ interface FcitxAPI : FcitxImmediateState {
      * Returns false when no session is active or the engine rejects the option.
      */
     suspend fun setRimeOption(name: String, enabled: Boolean): Boolean = false
-
-    /** The pinned builtin engine implements this option. External engines have no capability flag. */
-    val supportsSingleFirst: Boolean get() = false
 
     /** Apply within the captured editor session and return the resulting candidate version. */
     suspend fun setSingleFirstIfCurrent(enabled: Boolean, expectedSession: Long): CandidateActionContext? = null
