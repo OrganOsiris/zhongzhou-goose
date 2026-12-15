@@ -504,7 +504,12 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val horizontalCandidateStyle = enumList(
             R.string.horizontal_candidate_style,
             "horizontal_candidate_style",
-            HorizontalCandidateMode.AutoFillWidth
+            HorizontalCandidateMode.AutoFillWidth,
+            // 「横排滚动（不换行）」已回退删除，但老配置里仍存着这个值。
+            // 不做容错解码的话 decode 会直接 enumValueOf 抛异常，打开输入法即崩。
+            legacyValues = mapOf(
+                "ScrollableRow" to HorizontalCandidateMode.AutoFillWidth
+            ),
         )
         val horizontalCandidateOverflowScroll = switch(
             R.string.horizontal_candidate_overflow_scroll,
