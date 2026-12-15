@@ -20,7 +20,6 @@ import androidx.core.text.inSpans
 import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.RecyclerView
 import androidx.tracing.trace
-import com.google.android.flexbox.FlexWrap
 import com.google.android.flexbox.FlexboxLayoutManager
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -47,7 +46,6 @@ import org.fcitx.fcitx5.android.input.candidates.expanded.decoration.FlexboxVert
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AlwaysFillWidth
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AutoFillWidth
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.NeverFillWidth
-import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.ScrollableRow
 import org.fcitx.fcitx5.android.input.dependency.UniqueViewComponent
 import org.fcitx.fcitx5.android.input.dependency.context
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
@@ -71,15 +69,7 @@ class HorizontalCandidateComponent :
     private val highlightFirstCandidate by AppPrefs.getInstance().keyboard.highlightFirstCandidate
     private val horizontalCandidateOverflowScroll =
         AppPrefs.getInstance().keyboard.horizontalCandidateOverflowScroll
-    private var horizontalOverflowEnabled =
-        horizontalCandidateOverflowScroll.getValue() && fillStyle != ScrollableRow
-    /**
-     * 是否处于整栏滚动档（样式 = [ScrollableRow]）。
-     *
-     * 与 [horizontalOverflowEnabled] 分开记：这一档要的是「文字不缩放 + 单项不滚」，
-     * 而 [horizontalOverflowEnabled] 表示「单项内部滚动」，两者诉求相反，共用一个布尔会互相抵消。
-     */
-    private var wholeBarScrolling = fillStyle == ScrollableRow
+    private var horizontalOverflowEnabled = horizontalCandidateOverflowScroll.getValue()
     private var adapterCreated = false
     private val maxSpanCountPref by lazy {
         AppPrefs.getInstance().keyboard.run {
@@ -298,15 +288,6 @@ class HorizontalCandidateComponent :
         total: Int,
         activeIndex: Int,
     ) {
-        if (fillStyle == ScrollableRow) {
-            // 整栏滚动模式：所有候选都留在 adapter 里（不做窗口截断），
-            // 高亮项不在可视范围时直接把它滚动进来即可。
-            val relativeActiveIndex = activeIndex - adapter.indexOffset
-            if (relativeActiveIndex >= 0) {
-                layoutManager.scrollToPosition(relativeActiveIndex)
-            }
-            return
-        }
         if (view.isComputingLayout) {
             // The posted drain can still lose a race with a newer layout pass;
             // never notify from inside layout — re-queue and return.
@@ -342,22 +323,6 @@ class HorizontalCandidateComponent :
     }
 
     fun setHorizontalOverflowEnabled(enabled: Boolean) {
-        // 整栏滚动（ScrollableRow）走单独一档：文字按自然宽度显示、单项不滚，超出部分交给整栏
-        // RecyclerView。不能复用「关闭单项滚动」那条路径——它把文字切成 Proportional 等比缩放，
-        // 只要宽度或高度任一不够就整体缩小，所有候选被压进一屏后整栏就没有可滚的余量了。
-        if (fillStyle == ScrollableRow) {
-            if (wholeBarScrolling) return
-            wholeBarScrolling = true
-            horizontalOverflowEnabled = false
-            if (adapterCreated) adapter.setWholeBarScrolling(true)
-            return
-        }
-        if (wholeBarScrolling) {
-            wholeBarScrolling = false
-            if (adapterCreated) adapter.setWholeBarScrolling(false)
-        }
-        // 单项内部滚动（「长候选词横向滚动」）只在非整栏档下生效：
-        // 整栏档下格子按内容宽度排布，不存在「单项文字超宽」，两项同时开还会让手势互相打架。
         if (horizontalOverflowEnabled == enabled) return
         horizontalOverflowEnabled = enabled
         if (adapterCreated) {
@@ -370,7 +335,6 @@ class HorizontalCandidateComponent :
         object : HorizontalCandidateViewAdapter(
             theme,
             horizontalOverflowEnabled,
-            wholeBarScrolling,
         ) {
             override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) =
                 org.fcitx.fcitx5.android.utils.P4ViewTiming.spanLazy("candidate.bind", { "horizontal" }, { org.fcitx.fcitx5.android.utils.P4ViewTiming.viewId(holder.itemView) }) {
@@ -409,12 +373,7 @@ class HorizontalCandidateComponent :
     val layoutManager: FlexboxLayoutManager by lazy {
         object : FlexboxLayoutManager(context) {
             override fun canScrollVertically() = false
-
-            // 整栏滚动模式下候选排成一行、超出部分横向滑动；
-            // 其余模式仍然是换行铺满，禁止整栏横滑。
-            // 要求 NOWRAP 已生效，避免模式切换的过渡态出现「多行 + 整栏横滑」的错乱组合。
-            override fun canScrollHorizontally() =
-                fillStyle == ScrollableRow && flexWrap == FlexWrap.NOWRAP
+            override fun canScrollHorizontally() = false
 
             override fun onLayoutCompleted(state: RecyclerView.State) {
                 super.onLayoutCompleted(state)
@@ -695,19 +654,8 @@ class HorizontalCandidateComponent :
         // 候选内容没变（例如只移动了高亮）时 generation 不动，展开面板就不会重新分页。
         val generationChanged = candidateGeneration.onCandidates(candidates, total)
         val maxSpanCount = maxSpanCount()
-        // 整栏滚动模式必须单行（不换行）；其余模式恢复换行铺满。
-        // setFlexWrap 值未变化时是 no-op，不会触发多余的重布局。
-        layoutManager.flexWrap =
-            if (fillStyle == ScrollableRow) FlexWrap.NOWRAP else FlexWrap.WRAP
         when (fillStyle) {
             NeverFillWidth -> {
-                layoutMinWidth = 0
-                layoutFlexGrow = 0f
-                secondLayoutPassNeeded = false
-            }
-            ScrollableRow -> {
-                // 格子按内容宽度（下限 40dp）排成一行，超出屏幕的部分整栏横滑；
-                // 不均分、不拉伸、不换行，也没有第二趟布局。
                 layoutMinWidth = 0
                 layoutFlexGrow = 0f
                 secondLayoutPassNeeded = false

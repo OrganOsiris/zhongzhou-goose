@@ -504,7 +504,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val horizontalCandidateStyle = enumList(
             R.string.horizontal_candidate_style,
             "horizontal_candidate_style",
-            HorizontalCandidateMode.ScrollableRow
+            HorizontalCandidateMode.AutoFillWidth
         )
         val horizontalCandidateOverflowScroll = switch(
             R.string.horizontal_candidate_overflow_scroll,
