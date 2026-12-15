@@ -74,12 +74,14 @@ class ThemeBundleArchiveTest {
             for ((file, name) in listOf("watercolor.tgskin" to "水彩", "prussian-blue.tgskin" to "普蓝")) {
                 val bytes = appContext.assets.open("bundled/skins/$file").use { it.readBytes() }
                 val imported = ThemeBundleArchive.importBundle(bytes).getOrThrow()
-                val theme = imported.themes.single()
-                assertEquals(name, theme.name)
+                // 水彩与普蓝是双模皮肤包：导入后得到「·浅色 / ·深色」一对。
+                assertEquals(setOf(false, true), imported.themes.map { it.isDark }.toSet())
+                val theme = imported.themes.first { it.isDark }
+                assertEquals("$name·深色", theme.name)
                 assertEquals(imported.iconThemeName, theme.boundIconTheme)
                 assertEquals(imported.fontSetName, theme.boundFontSet)
                 ThemeManager.refreshThemes(ThemeFilesManager.listThemes())
-                ThemeManager.selectThemeFamily(ThemeManager.getAllThemeFamilies().single { it.containsName(name) })
+                ThemeManager.selectThemeFamily(ThemeManager.getAllThemeFamilies().single { it.containsName(theme.name) })
                 val expectedIcons = Json { ignoreUnknownKeys = true }.decodeFromString<IconTheme>(
                     File("src/main/assets/bundled/icon_themes/$name.json").readText())
                 assertEquals(expectedIcons.icons, IconThemeManager.activeTheme.icons)

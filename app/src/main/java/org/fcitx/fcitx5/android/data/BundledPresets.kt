@@ -76,6 +76,8 @@ object BundledPresets {
         "bundled/themes/Caramel Ember.json" to setOf(849, 875),
         "bundled/icon_themes/普蓝.json" to setOf(62181, 83553, 105328),
         "bundled/themes/普蓝.json" to setOf(701),
+        "bundled/themes/水彩·深色.json" to setOf(922),
+        "bundled/themes/普蓝·深色.json" to setOf(916),
         "bundled/fonts/字体图标.otf" to setOf(9020)
     )
 
@@ -92,6 +94,8 @@ object BundledPresets {
         "bundled/themes/Caramel Ember.json" to setOf("159eb32c9061ef6ec015d59743cdf65e6f039e0ff87e6cbafac9620cba9fe52b", "63e34fcdb7e595d5436018f0131b355f11620dd2a593c4bac6a22a73f821e0ce"),
         "bundled/keyboard_layouts/TextKeyboardLayout.QM-朝花.json" to setOf("8f2cad4cd902de675a70f972481d7b612cb7bdeeadfc1e1180132ad29ca1f2c8"),
         "bundled/themes/普蓝.json" to setOf("cf9d28619794404226afa5e8439cca27b34c7040a62533eb00ab6762bc9a13db"),
+        "bundled/themes/水彩·深色.json" to setOf("a52894acd3f1795f01c6302149b23e3b7226b8bf001c2e292b02e7a22f214ea8"),
+        "bundled/themes/普蓝·深色.json" to setOf("67f80ef24d2718c1d3aaf733ee7c98c76e787a4603b9538de8625ec5082ca93d"),
         "bundled/fonts/字体图标.otf" to setOf("613c6c34aeb93b6d2ab2ff9f35fec27a6a94d8cca05908de9b253c6eeb99776b"),
         "bundled/icon_themes/普蓝.json" to setOf("b60f8c2d757abc4c46acff75b69cc35dc962c7d04d6b2556250ed1588e66af8b"),
         "bundled/icon_themes/水彩.json" to setOf(
@@ -150,16 +154,18 @@ object BundledPresets {
 
     // Only shipped entries map to these fixed destinations. The same archives can be shared
     // through the regular importer, which allocates new names for user imports.
-    private fun kitEntries(name: String) = mapOf(
-        "icons/icon_theme.json" to "icon_themes/$name.json",
-        "fonts/files/字体图标.otf" to "fonts/theme-fontsets/$name/字体图标.otf",
-        "fonts/fontset.json" to "fonts/theme-fontsets/$name/fontset.json",
-        "theme/theme.json" to "theme/$name.json",
-    )
+    // 双模皮肤包额外带一个深色版定义，落盘为「<名称>·深色」，与浅色版按基础名自动配对。
+    private fun kitEntries(name: String, darkName: String? = null) = buildMap {
+        put("icons/icon_theme.json", "icon_themes/$name.json")
+        put("fonts/files/字体图标.otf", "fonts/theme-fontsets/$name/字体图标.otf")
+        put("fonts/fontset.json", "fonts/theme-fontsets/$name/fontset.json")
+        put("theme/theme.json", "theme/$name.json")
+        if (darkName != null) put("theme_dark/theme.json", "theme/$darkName.json")
+    }
 
     private val skinBundles = mapOf(
-        "watercolor.tgskin" to kitEntries("水彩"),
-        "prussian-blue.tgskin" to kitEntries("普蓝"),
+        "watercolor.tgskin" to kitEntries("水彩", "水彩·深色"),
+        "prussian-blue.tgskin" to kitEntries("普蓝", "普蓝·深色"),
         "caramel.tgskin" to mapOf(
             "theme/theme.json" to "theme/$CARAMEL_LIGHT.json",
             "theme_dark/theme.json" to "theme/$CARAMEL_DARK.json",
