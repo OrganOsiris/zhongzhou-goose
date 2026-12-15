@@ -73,6 +73,13 @@ class HorizontalCandidateComponent :
         AppPrefs.getInstance().keyboard.horizontalCandidateOverflowScroll
     private var horizontalOverflowEnabled =
         horizontalCandidateOverflowScroll.getValue() && fillStyle != ScrollableRow
+    /**
+     * 是否处于整栏滚动档（样式 = [ScrollableRow]）。
+     *
+     * 与 [horizontalOverflowEnabled] 分开记：这一档要的是「文字不缩放 + 单项不滚」，
+     * 而 [horizontalOverflowEnabled] 表示「单项内部滚动」，两者诉求相反，共用一个布尔会互相抵消。
+     */
+    private var wholeBarScrolling = fillStyle == ScrollableRow
     private var adapterCreated = false
     private val maxSpanCountPref by lazy {
         AppPrefs.getInstance().keyboard.run {
@@ -335,14 +342,26 @@ class HorizontalCandidateComponent :
     }
 
     fun setHorizontalOverflowEnabled(enabled: Boolean) {
-        // 整栏滚动（ScrollableRow）模式下单项内部滚动没有意义：格子按内容宽度排布，
-        // 不存在「单项文字超宽」，而两项同时开启会让 ScrollableCandidateGestureView
-        // 与整栏 RecyclerView 的横滑手势互相打架，这里强制关闭单项滚动。
-        val effective = enabled && fillStyle != ScrollableRow
-        if (horizontalOverflowEnabled == effective) return
-        horizontalOverflowEnabled = effective
+        // 整栏滚动（ScrollableRow）走单独一档：文字按自然宽度显示、单项不滚，超出部分交给整栏
+        // RecyclerView。不能复用「关闭单项滚动」那条路径——它把文字切成 Proportional 等比缩放，
+        // 只要宽度或高度任一不够就整体缩小，所有候选被压进一屏后整栏就没有可滚的余量了。
+        if (fillStyle == ScrollableRow) {
+            if (wholeBarScrolling) return
+            wholeBarScrolling = true
+            horizontalOverflowEnabled = false
+            if (adapterCreated) adapter.setWholeBarScrolling(true)
+            return
+        }
+        if (wholeBarScrolling) {
+            wholeBarScrolling = false
+            if (adapterCreated) adapter.setWholeBarScrolling(false)
+        }
+        // 单项内部滚动（「长候选词横向滚动」）只在非整栏档下生效：
+        // 整栏档下格子按内容宽度排布，不存在「单项文字超宽」，两项同时开还会让手势互相打架。
+        if (horizontalOverflowEnabled == enabled) return
+        horizontalOverflowEnabled = enabled
         if (adapterCreated) {
-            adapter.setHorizontalOverflowEnabled(effective)
+            adapter.setHorizontalOverflowEnabled(enabled)
         }
     }
 
@@ -351,6 +370,7 @@ class HorizontalCandidateComponent :
         object : HorizontalCandidateViewAdapter(
             theme,
             horizontalOverflowEnabled,
+            wholeBarScrolling,
         ) {
             override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) =
                 org.fcitx.fcitx5.android.utils.P4ViewTiming.spanLazy("candidate.bind", { "horizontal" }, { org.fcitx.fcitx5.android.utils.P4ViewTiming.viewId(holder.itemView) }) {

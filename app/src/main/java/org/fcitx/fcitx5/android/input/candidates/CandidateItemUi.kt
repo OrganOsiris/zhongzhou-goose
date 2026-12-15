@@ -143,6 +143,27 @@ class CandidateItemUi(
     }
 
     /**
+     * 整栏滚动（「横排滚动（不换行）」样式）专用。
+     *
+     * 这一档不能简单复用 [disableHorizontalOverflow]：那条路径把文字切成 `Proportional`，
+     * 等比缩放会在**宽度或高度任一不够**时把 X、Y 一起缩小（见 `AutoScaleTextView.calculateTransform`），
+     * 于是所有候选被压进一屏，RecyclerView 的 `scrollRange == width`，整栏根本没有可滚的余量，
+     * 左右滑动纹丝不动——这正是该样式曾「加了开关却毫无反应」的成因。
+     *
+     * 这里需要的是三件事的组合：
+     * - 文字 `Mode.None`：**绝不缩放**，保持自然宽度，让一行内容真正超出栏宽；
+     * - `content.enableOverflow()`：viewport 先按 `UNSPECIFIED` 量出完整文字宽度，
+     *   格子才取得到自然宽度（否则会被夹进格子内，又回到没有溢出的状态）；
+     * - `scrollableViewport = null`：**单项仍不滚**，超出部分交给整栏 RecyclerView，
+     *   避免与整栏横滑手势打架。
+     */
+    fun enableWholeBarScrolling() {
+        text.scaleMode = AutoScaleTextView.Mode.None
+        content.enableOverflow()
+        candidateRoot.scrollableViewport = null
+    }
+
+    /**
      * 配置高亮的间距（单位 px），由水平候选栏的适配器在创建 ViewHolder 时调用。
      *
      * @param outerPadding 格子边缘 ↔ 高亮之间的外间距（左右、上下）

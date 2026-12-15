@@ -23,11 +23,20 @@ import splitties.views.dsl.core.wrapContent
 open class HorizontalCandidateViewAdapter(
     val theme: Theme,
     initialHorizontalOverflowEnabled: Boolean = true,
+    initialWholeBarScrolling: Boolean = false,
 ) : RecyclerView.Adapter<CandidateViewHolder>() {
 
     private object HighlightChanged
 
     private var horizontalOverflowEnabled = initialHorizontalOverflowEnabled
+
+    /**
+     * 整栏滚动（「横排滚动（不换行）」样式）档，优先于 [horizontalOverflowEnabled]。
+     *
+     * 单独一个开关而不是复用布尔值：这一档的诉求是「文字不缩放 + 单项不滚」，
+     * 与「单项内部滚动」（enableOverflow + 单项接管手势）正好相反，混在一起会互相抵消。
+     */
+    private var wholeBarScrolling = initialWholeBarScrolling
 
     // Cache candidate/comment fonts and refresh only when font configuration changes.
     private var candFont: Typeface? = FontProviders.resolveTypeface("cand_font", null)
@@ -61,9 +70,26 @@ open class HorizontalCandidateViewAdapter(
     }
 
     fun setHorizontalOverflowEnabled(enabled: Boolean) {
-        if (horizontalOverflowEnabled == enabled) return
+        wholeBarScrolling = false
+        if (horizontalOverflowEnabled == enabled) {
+            // 状态没变，但可能刚从整栏档切回来，仍需重绑一次还原文字缩放。
+            notifyDataSetChanged()
+            return
+        }
         horizontalOverflowEnabled = enabled
         notifyDataSetChanged()
+    }
+
+    /** 整栏滚动档：文字按自然宽度显示、单项不滚，超出部分交给整栏 RecyclerView。 */
+    fun setWholeBarScrolling(enabled: Boolean) {
+        if (wholeBarScrolling == enabled) return
+        wholeBarScrolling = enabled
+        notifyDataSetChanged()
+    }
+
+    private fun applyScrollMode(ui: CandidateItemUi) {
+        if (wholeBarScrolling) ui.enableWholeBarScrolling()
+        else ui.setHorizontalOverflowEnabled(horizontalOverflowEnabled)
     }
 
 
@@ -169,7 +195,7 @@ open class HorizontalCandidateViewAdapter(
     @CallSuper
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CandidateViewHolder {
         val ui = CandidateItemUi(parent.context, theme, candFont, commentFont, barStyle = true)
-        ui.setHorizontalOverflowEnabled(horizontalOverflowEnabled)
+        applyScrollMode(ui)
         ui.root.apply {
             minimumWidth = dp(HorizontalCandidateComponent.itemMinWidthDp())
             layoutParams = FlexboxLayoutManager.LayoutParams(wrapContent, matchParent)
@@ -190,7 +216,7 @@ open class HorizontalCandidateViewAdapter(
     @CallSuper
     override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
         refreshCandidateFontIfNeeded()
-        holder.ui.setHorizontalOverflowEnabled(horizontalOverflowEnabled)
+        applyScrollMode(holder.ui)
         holder.ui.applyConfiguredCommentTypeface(commentFont)
         // 字体 + 字号一起重读：字号必须在每次绑定时都对齐版本号，否则被复用的
         // ViewHolder 会一直停在构造时那次求值的旧字号上。
