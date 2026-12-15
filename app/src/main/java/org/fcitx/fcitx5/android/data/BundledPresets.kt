@@ -68,6 +68,11 @@ object BundledPresets {
      * 长度不同即视为用户自己编辑过、保留用户版本。
      */
     private val assetSizes = mapOf(
+        // 符号表由 SymbolCatalogs 直接读取：登记本地旧版与官方旧版字节，便于原位升级且不覆盖用户改动。
+        "bundled/symbols/symbols.json" to setOf(60976, 34396, 34653),
+        "bundled/symbols/emoji.json" to setOf(28521, 19622, 19803),
+        "bundled/symbols/emoji-search.json" to setOf(340889, 365817),
+        "bundled/symbols/kaomoji.json" to setOf(28587, 30323, 30411),
         "bundled/icon_themes/谷歌.json" to setOf(68073),
         // 成套主题：保留既有登记、HEAD 资源及本轮已安装旧包的字节数。
         "bundled/icon_themes/水彩.json" to setOf(183743, 188289, 262232, 264678, 269247, 266801, 272667, 272801, 273016, 272705, 272839, 289976, 290112),
@@ -89,6 +94,28 @@ object BundledPresets {
      */
     // Match only bytes verified against Git blobs or a previously built APK.
     private val originalAssetDigests = mapOf(
+        "bundled/symbols/symbols.json" to setOf(
+            "aebdbb64523ada24e4149c9c80c1ac1c47294d113c84c047bd39a369f628dfae",
+            "192825bdcf5134d7096c95e67e17d0d79989e424c664704a7a6d2df98dc30bcc",
+            // 本地扩充版（合入官方修正前）
+            "1c3642844ed2edfcd446ea17ce638a79073e422738973cf08ec269071dc358ea"
+        ),
+        "bundled/symbols/emoji.json" to setOf(
+            "b360b3c5b5d6b0efe1d62255c00fb3e9bfda23ad8d1eb23ecd92fb053bc77e95",
+            "0fc3c954c5cf3453969206cef57e7bf578b6e9b466f542bd02adf94a2aece0ae",
+            // 本地扩充版（合入官方修正前）
+            "b88140cc7c5e888a96c4cb03e188893961b804fae87c4ef1e2cde16835d038f6"
+        ),
+        "bundled/symbols/emoji-search.json" to setOf(
+            "b6f9b5ef6b1a02560d72397bffe2f7d6585834efb762b729d95889f721354f2f",
+            "84d19b989a8fccfb20471f31a2de38c56111e640ea322e8e61a227a47ae4adab"
+        ),
+        "bundled/symbols/kaomoji.json" to setOf(
+            "4010e4b2d25f7015c5aa74ddd3c3e34e36eed90144ee91ee7bdfa86290ec80c5",
+            "c825dcf1c754256da3541142970b1d4d61c66299c33aef6f65dde839f3e97018",
+            // 本地扩充版（合入官方修正前）
+            "12ebdf6ea19cbfc67ab300223438499f14aedd212eeae892c799ddc945f03c63"
+        ),
         "bundled/themes/水彩.json" to setOf("be8b517d41aa102aa208b0e3bf584f4ed57031b1bb3e786286f3593194b25e61", "96c8650919c640a6e772a1eb1ee82f4964903a7ac82b1c907abcd453e7ef2117"),
         "bundled/themes/Caramel Dawn.json" to setOf("68c5a56df986c25adb79cbb29977c502ea3df50c74f7a309c08caf5f95097502", "97e3de79389be0dfc454e6d806d5f1f74b92e18ad1e7707c332a6df606a877c5"),
         "bundled/themes/Caramel Ember.json" to setOf("159eb32c9061ef6ec015d59743cdf65e6f039e0ff87e6cbafac9620cba9fe52b", "63e34fcdb7e595d5436018f0131b355f11620dd2a593c4bac6a22a73f821e0ce"),
