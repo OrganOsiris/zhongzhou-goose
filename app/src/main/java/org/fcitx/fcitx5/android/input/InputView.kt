@@ -1484,6 +1484,8 @@ class InputView(
         candidatesPrefs.physicalKeyboardHorizontalCandidateBar
     private val horizontalCandidateOverflowScroll =
         keyboardPrefs.horizontalCandidateOverflowScroll
+    private val horizontalCandidateStyle =
+        keyboardPrefs.horizontalCandidateStyle
     private val splitKeyboardUseLandscapeLayout = keyboardPrefs.splitKeyboardUseLandscapeLayout
     private val textKeyboardLayoutProfile = keyboardPrefs.textKeyboardLayoutProfile
 
@@ -3162,6 +3164,11 @@ class InputView(
             service.inputDeviceManager.onPhysicalKeyboardHorizontalCandidateBarChanged()
         }
         if (key == horizontalCandidateOverflowScroll.key) {
+            horizontalCandidate.setHorizontalOverflowEnabled(horizontalCandidateOverflowScroll.getValue())
+        }
+        // 切换候选栏样式时重算单项内部滚动的有效状态：
+        // 整栏滚动（ScrollableRow）模式下组件会强制关闭单项滚动，避免横滑手势冲突。
+        if (key == horizontalCandidateStyle.key) {
             horizontalCandidate.setHorizontalOverflowEnabled(horizontalCandidateOverflowScroll.getValue())
         }
     }

@@ -40,11 +40,17 @@ class KeyboardSettingsFragment : PaddingPreferenceFragment() {
             addPreference(R.string.keyboard_category_feedback) {
                 navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_FEEDBACK))
             }
-            // 2026-09-29：候选栏样式不再从本页挂出——它已归「输入与候选」，
-            // 同一目标挂两条路径会让用户怀疑哪个才是真的。本页的「工具栏」组
-            // 现在只剩工具栏自身两项（见 KEYS_BY_GROUP），标题也据此改了名。
+            // 2026-12-15：候选栏样式与候选窗口并回本页——候选栏是键盘的一部分，
+            // 用户在键盘设置里找候选更符合直觉；原「输入与候选」分组随之改名为
+            // 「输入设置」，只留输入法与语音。
             addPreference(R.string.keyboard_category_toolbar) {
                 navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_TOOLBAR))
+            }
+            addPreference(R.string.keyboard_category_candidate) {
+                navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_CANDIDATE))
+            }
+            addPreference(R.string.candidates_window, R.string.candidates_window_summary) {
+                navigateWithAnim(SettingsRoute.CandidatesWindow)
             }
             val p = Preference(context).apply {
                 key = "editors_category"

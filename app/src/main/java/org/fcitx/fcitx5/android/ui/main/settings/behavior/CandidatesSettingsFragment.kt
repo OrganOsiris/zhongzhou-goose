@@ -40,7 +40,12 @@ class CandidatesSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
         // 放到首位：它作用于下面所有外观项，排在它们之前更符合阅读顺序。
         // `PreferenceGroup` 只有「追加」没有「按索引插入」，所以先取出原有项、
         // 清空、再按「预设 + 原顺序」放回。
-        val existing = (0 until screen.preferenceCount).map { screen.getPreference(it) }
+        //
+        // 候选窗动画（展开/位移动效、跟随平滑移动）已移到「主题 → 特效动画」，
+        // 这里剔除，避免同一项出现在两个页面。
+        val existing = (0 until screen.preferenceCount)
+            .map { screen.getPreference(it) }
+            .filterNot { it.key in ANIMATION_KEYS }
         screen.removeAll()
         screen.addPreference(preset)
         existing.forEach { screen.addPreference(it) }
@@ -81,5 +86,12 @@ class CandidatesSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
 
     private companion object {
         const val KEY_PRESET = "candidates_preset"
+
+        /** 已迁到「主题 → 特效动画」的动态效果项。 */
+        val ANIMATION_KEYS = setOf(
+            "candidate_jelly_enabled", "candidate_jelly_move_enabled",
+            "candidate_jelly_strength", "candidate_jelly_duration",
+            "candidate_follow_anim_enabled", "candidate_follow_anim_duration",
+        )
     }
 }

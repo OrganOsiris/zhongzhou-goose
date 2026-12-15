@@ -334,6 +334,7 @@
     <string name="horizontal_candidate_never_fill">從不填充寬度</string>
     <string name="horizontal_candidate_auto_fill">按需填充寬度</string>
     <string name="horizontal_candidate_always_fill">總是填充寬度</string>
+    <string name="horizontal_candidate_scrollable_row">橫排捲動（不換行）</string>
     <string name="horizontal_candidate_overflow_scroll">長候選詞橫向捲動</string>
     <string name="horizontal_candidate_overflow_scroll_summary">保留候選詞完整寬度，透過橫向捲動查看超出部分</string>
     <string name="inline_suggestions">顯示內嵌自動填充建議</string>
@@ -1030,20 +1031,20 @@
     <string name="settings_home_category_rime_engine">中州韻引擎</string>
     <string name="settings_home_rime_engine_summary">輸入方案、部署與使用者詞典</string>
 
-    <string name="settings_home_category_daily">日常調整</string>
-    <string name="settings_home_category_more">按需進入</string>
-    <string name="settings_group_input">輸入與候選</string>
-    <string name="settings_group_input_summary">候選列、候選視窗與語音輸入</string>
-    <string name="settings_group_keyboard">鍵盤</string>
-    <string name="settings_group_keyboard_summary">按鍵和工具列設定、鍵盤佈局自訂</string>
+    <string name="settings_home_category_daily">日常設定</string>
+    <string name="settings_home_category_more">按需設定</string>
+    <string name="settings_group_input">輸入設定</string>
+    <string name="settings_group_input_summary">輸入法、輸入方案與語音</string>
+    <string name="settings_group_keyboard">虛擬鍵盤</string>
+    <string name="settings_group_keyboard_summary">尺寸、形態、佈局、按鍵與候選</string>
     <string name="settings_group_appearance">外觀</string>
-    <string name="settings_group_appearance_summary">主題、圖示和字型</string>
+    <string name="settings_group_appearance_summary">主題、圖示、字型與特效</string>
     <string name="settings_group_convenience">便捷功能</string>
-    <string name="settings_group_convenience_summary">剪貼簿、文字編輯、表情符號與外掛設定</string>
+    <string name="settings_group_convenience_summary">剪貼簿、文字編輯、表情與語音</string>
     <string name="settings_group_data">資料與備份</string>
-    <string name="settings_group_data_summary">使用者資料管理</string>
+    <string name="settings_group_data_summary">輸入統計、鍵盤佈局與設定備份</string>
     <string name="settings_group_advanced">進階</string>
-    <string name="settings_group_advanced_summary">附加元件、相容性開關與開發者選項</string>
+    <string name="settings_group_advanced_summary">全域選項、外掛、關於與開發者</string>
 
     <!-- 鍵盤形態：分體、浮動與單手 -->
     <string name="keyboard_modes_title">分體、浮動與單手鍵盤</string>

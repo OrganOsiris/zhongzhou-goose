@@ -102,21 +102,30 @@ object SettingsSearchIndex {
     private val P_ANDROID = listOf(R.string.settings_search_group_android)
     private val P_KEYBOARD = listOf(R.string.settings_search_group_android, R.string.virtual_keyboard)
     private val P_THEME = listOf(R.string.settings_search_group_android, R.string.theme)
-    private val P_ADVANCED = listOf(R.string.settings_search_group_android, R.string.advanced)
-    private val P_DATA = listOf(R.string.settings_search_group_android, R.string.settings_group_data)
+    /** 「高级 → 全局选项」：兼容性开关都在这一页。 */
+    private val P_ADVANCED =
+        listOf(
+            R.string.settings_search_group_android,
+            R.string.settings_group_advanced,
+            R.string.settings_advanced_options_title
+        )
     private val P_APPEARANCE =
         listOf(R.string.settings_search_group_android, R.string.settings_group_appearance)
     private val P_CONVENIENCE =
         listOf(R.string.settings_search_group_android, R.string.settings_group_convenience)
-    /** 「输入与候选」：只剩候选栏、候选窗口与语音输入（中州韵设置已移到首页「中州韵引擎」分栏）。 */
+    /** 「输入设置」：输入法与语音输入（候选相关项已并入「虚拟键盘」）。 */
     private val P_INPUT =
         listOf(R.string.settings_search_group_android, R.string.settings_group_input)
-    /** 「中州韵引擎」：首页的引擎设置与方案更新入口。 */
-    private val P_RIME =
-        listOf(R.string.settings_search_group_android, R.string.settings_home_category_rime_engine)
+    /** 「输入法」分节：中州韵引擎设置与其下的方案/引擎条目。 */
+    private val P_RIME = P_INPUT
     private val P_ENGINE = P_RIME + R.string.rime_settings
     private val P_CANDIDATES =
         listOf(R.string.settings_search_group_android, R.string.candidates_window)
+    /** 「主题 → 特效动画」标签页。 */
+    private val P_EFFECTS = P_THEME + R.string.effects_title
+    /** 「高级」分组。 */
+    private val P_ADVANCED_GROUP =
+        listOf(R.string.settings_search_group_android, R.string.settings_group_advanced)
 
     /** 首页一级分组的入口本身也可被搜到。 */
     private fun groupRoute(id: String) = SettingsRoute.SettingsGroup(id)
@@ -293,8 +302,9 @@ object SettingsSearchIndex {
 
     private fun buildEntries(context: Context): List<SettingsSearchEntry> = listOf(
         SettingsSearchEntry(
-            R.string.stats_title, P_CONVENIENCE,
-            listOf("统计", "字词云", "词云", "字云", "热力", "速度", "statistics", "word cloud"),
+            R.string.stats_title, P_ANDROID,
+            listOf("统计", "字词云", "词云", "字云", "热力", "速度", "statistics", "word cloud",
+                "备份", "恢复"),
             activityClass = org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java
         ),
 
@@ -319,20 +329,14 @@ object SettingsSearchIndex {
             listOf("rime engine", "引擎变体", "引擎切换", "librime", "evo", "so", "插件引擎"),
             activityClass = org.fcitx.fcitx5.android.ui.main.settings.im.RimeEngineManagerActivity::class.java
         ),
-        SettingsSearchEntry(
-            R.string.rime_input_types, P_RIME,
-            listOf("input types", "输入类型", "双拼", "自然码", "小鹤", "输入方案", "prisms"),
-            route = SettingsRoute.MultiSelect(
-                context.getString(R.string.rime_schema_selector_title),
-                "rime", "schema-selector", "Items", 1
-            )
-        ),
+        // 「输入类型」条目已删：入口内容与「启用的输入方案」完全重复，
+        // 通用多选页仍在（rime_input_types 字符串被其标题兜底引用）。
 
 
         /* ===== 首页一级分组本身 ===== */
         SettingsSearchEntry(
             R.string.settings_group_input, P_ANDROID,
-            listOf("input", "输入", "候选"),
+            listOf("input", "输入", "输入设置", "语音"),
             route = groupRoute(SettingsGroupSpecs.ID_INPUT)
         ),
         SettingsSearchEntry(
@@ -344,6 +348,11 @@ object SettingsSearchIndex {
             R.string.settings_group_convenience, P_ANDROID,
             listOf("convenience", "便捷", "bianjie", "工具"),
             route = groupRoute(SettingsGroupSpecs.ID_CONVENIENCE)
+        ),
+        SettingsSearchEntry(
+            R.string.settings_group_advanced, P_ANDROID,
+            listOf("advanced", "高级", "gaoji", "其它", "其他", "关于"),
+            route = groupRoute(SettingsGroupSpecs.ID_ADVANCED)
         ),
         SettingsSearchEntry(
             R.string.text_editing, P_CONVENIENCE,
@@ -470,76 +479,83 @@ object SettingsSearchIndex {
             listOf("wide key icons", "svg", "iconSlot", "宽图标", "键面图标", "双字母"),
             route = SettingsRoute.Theme
         ),
+        /* ===== Android：主题 → 特效动画标签页 ===== */
         SettingsSearchEntry(
-            R.string.key_effect_enable, P_THEME, listOf("打字特效", "按键特效"),
+            R.string.effects_title, P_THEME,
+            listOf("effects", "animation", "特效", "动画", "动效", "texiao", "donghua"),
+            // 用打字特效开关当落点：主题页据此把标签切到「特效动画」并滚到该项。
+            route = SettingsRoute.Theme, preferenceKey = "key_effect_enabled"
+        ),
+        SettingsSearchEntry(
+            R.string.key_effect_enable, P_EFFECTS, listOf("打字特效", "按键特效"),
             route = SettingsRoute.Theme, preferenceKey = "key_effect_enabled",
         ),
         SettingsSearchEntry(
-            R.string.key_effect_style, P_THEME, listOf("打字特效", "按键特效"),
+            R.string.key_effect_style, P_EFFECTS, listOf("打字特效", "按键特效"),
             route = SettingsRoute.Theme, preferenceKey = "key_effect_style",
         ),
         SettingsSearchEntry(
-            R.string.key_effect_speed, P_THEME, listOf("打字特效", "按键特效"),
+            R.string.key_effect_speed, P_EFFECTS, listOf("打字特效", "按键特效"),
             route = SettingsRoute.Theme, preferenceKey = "key_effect_speed",
         ),
         SettingsSearchEntry(
-            R.string.key_effect_density, P_THEME, listOf("打字特效", "按键特效"),
+            R.string.key_effect_density, P_EFFECTS, listOf("打字特效", "按键特效"),
             route = SettingsRoute.Theme, preferenceKey = "key_effect_density",
         ),
         SettingsSearchEntry(
-            R.string.key_effect_custom_color_enabled, P_THEME, listOf("打字特效", "按键特效"),
+            R.string.key_effect_custom_color_enabled, P_EFFECTS, listOf("打字特效", "按键特效"),
             route = SettingsRoute.Theme, preferenceKey = "key_effect_custom_color_enabled",
         ),
         SettingsSearchEntry(
-            R.string.key_effect_custom_color, P_THEME, listOf("打字特效", "按键特效"),
+            R.string.key_effect_custom_color, P_EFFECTS, listOf("打字特效", "按键特效"),
             route = SettingsRoute.Theme, preferenceKey = "key_effect_custom_color",
         ),
         SettingsSearchEntry(
-            R.string.landed_effect_enable, P_THEME, listOf("落字", "上屏特效"),
+            R.string.landed_effect_enable, P_EFFECTS, listOf("落字", "上屏特效"),
             route = SettingsRoute.Theme, preferenceKey = "landed_effect_enabled",
         ),
         SettingsSearchEntry(
-            R.string.landed_effect_direction, P_THEME, listOf("落字", "上屏特效"),
+            R.string.landed_effect_direction, P_EFFECTS, listOf("落字", "上屏特效"),
             route = SettingsRoute.Theme, preferenceKey = "landed_effect_direction",
         ),
         SettingsSearchEntry(
-            R.string.landed_effect_size, P_THEME, listOf("落字", "上屏特效"),
+            R.string.landed_effect_size, P_EFFECTS, listOf("落字", "上屏特效"),
             route = SettingsRoute.Theme, preferenceKey = "landed_effect_size",
         ),
         SettingsSearchEntry(
-            R.string.landed_effect_speed, P_THEME, listOf("落字", "上屏特效"),
+            R.string.landed_effect_speed, P_EFFECTS, listOf("落字", "上屏特效"),
             route = SettingsRoute.Theme, preferenceKey = "landed_effect_speed",
         ),
         SettingsSearchEntry(
-            R.string.landed_allow_han, P_THEME, listOf("落字", "上屏特效"),
+            R.string.landed_allow_han, P_EFFECTS, listOf("落字", "上屏特效"),
             route = SettingsRoute.Theme, preferenceKey = "landed_allow_han",
         ),
         SettingsSearchEntry(
-            R.string.landed_allow_alpha, P_THEME, listOf("落字", "上屏特效"),
+            R.string.landed_allow_alpha, P_EFFECTS, listOf("落字", "上屏特效"),
             route = SettingsRoute.Theme, preferenceKey = "landed_allow_alpha",
         ),
         SettingsSearchEntry(
-            R.string.landed_allow_symbol, P_THEME, listOf("落字", "上屏特效"),
+            R.string.landed_allow_symbol, P_EFFECTS, listOf("落字", "上屏特效"),
             route = SettingsRoute.Theme, preferenceKey = "landed_allow_symbol",
         ),
         SettingsSearchEntry(
-            R.string.key_jelly_enable, P_THEME, listOf("柔性反馈", "按键果冻"),
+            R.string.key_jelly_enable, P_EFFECTS, listOf("柔性反馈", "按键果冻"),
             route = SettingsRoute.Theme, preferenceKey = "key_jelly_enabled",
         ),
         SettingsSearchEntry(
-            R.string.key_jelly_scale, P_THEME, listOf("柔性反馈", "按键果冻"),
+            R.string.key_jelly_scale, P_EFFECTS, listOf("柔性反馈", "按键果冻"),
             route = SettingsRoute.Theme, preferenceKey = "key_jelly_scale",
         ),
         SettingsSearchEntry(
-            R.string.key_jelly_duration, P_THEME, listOf("柔性反馈", "按键果冻"),
+            R.string.key_jelly_duration, P_EFFECTS, listOf("柔性反馈", "按键果冻"),
             route = SettingsRoute.Theme, preferenceKey = "key_jelly_duration",
         ),
         SettingsSearchEntry(
-            R.string.key_jelly_tilt, P_THEME, listOf("柔性反馈", "按键果冻"),
+            R.string.key_jelly_tilt, P_EFFECTS, listOf("柔性反馈", "按键果冻"),
             route = SettingsRoute.Theme, preferenceKey = "key_jelly_tilt",
         ),
         SettingsSearchEntry(
-            R.string.key_jelly_bg_squash, P_THEME, listOf("柔性反馈", "按键果冻"),
+            R.string.key_jelly_bg_squash, P_EFFECTS, listOf("柔性反馈", "按键果冻"),
             route = SettingsRoute.Theme, preferenceKey = "key_jelly_bg_squash",
         ),
         SettingsSearchEntry(
@@ -800,35 +816,35 @@ object SettingsSearchIndex {
             ),
             route = keyboard(TOOLBAR)
         ),
+        // 工具栏与候选栏的切换属于动效，2026-12-14 起归入「主题 → 特效动画」。
         SettingsSearchEntry(
-            R.string.toolbar_candidate_animation, P_KEYBOARD + R.string.keyboard_category_toolbar,
+            R.string.toolbar_candidate_animation, P_EFFECTS,
             listOf("工具栏动画", "候选栏动画", "滑动切换", "toolbar animation"),
-            route = keyboard(TOOLBAR),
+            route = SettingsRoute.Theme,
         ),
-        // 候选栏样式已从「工具栏」拆出，2026-09-29 起只从「输入与候选」进入
-        // （键盘页不再挂它，避免同一目标两条路径）。
+        // 候选栏样式 2026-12-15 起从「输入设置」并入「虚拟键盘」
         SettingsSearchEntry(
-            R.string.keyboard_category_candidate, P_INPUT,
+            R.string.keyboard_category_candidate, P_KEYBOARD,
             listOf("candidate", "候选", "候选栏", "houxuan"),
             route = keyboard(CANDIDATE)
         ),
         SettingsSearchEntry(
-            R.string.horizontal_candidate_style, P_INPUT,
-            listOf("horizontal candidate", "候选栏样式", "候选宽度"),
+            R.string.horizontal_candidate_style, P_KEYBOARD,
+            listOf("horizontal candidate", "候选栏样式", "候选宽度", "横排", "横排滚动"),
             route = keyboard(CANDIDATE)
         ),
         SettingsSearchEntry(
-            R.string.highlight_first_candidate, P_INPUT,
+            R.string.highlight_first_candidate, P_KEYBOARD,
             listOf("highlight", "高亮", "gaoliang", "第一个候选"),
             route = keyboard(CANDIDATE)
         ),
         SettingsSearchEntry(
-            R.string.expanded_candidate_style, P_INPUT,
+            R.string.expanded_candidate_style, P_KEYBOARD,
             listOf("expanded candidate", "展开候选", "候选列表"),
             route = keyboard(CANDIDATE)
         ),
         SettingsSearchEntry(
-            R.string.horizontal_candidate_overflow_scroll, P_INPUT,
+            R.string.horizontal_candidate_overflow_scroll, P_KEYBOARD,
             listOf("candidate scroll", "候选滚动", "长候选", "候选词过长", "横向滚动"),
             route = keyboard(CANDIDATE)
         ),
@@ -906,10 +922,10 @@ object SettingsSearchIndex {
             route = keyboard(EDITORS)
         ),
 
-        /* ===== Android：候选窗口 ===== */
+        /* ===== Android：虚拟键盘 → 候选窗口 ===== */
         SettingsSearchEntry(
-            R.string.candidates_window, P_ANDROID,
-            listOf("candidates", "候选", "houxuan", "候选窗口"),
+            R.string.candidates_window, P_KEYBOARD,
+            listOf("candidates", "候选", "houxuan", "候选窗口", "悬浮候选"),
             route = SettingsRoute.CandidatesWindow
         ),
         // 纯动作项（一次性写入一组数值），没有偏好键可定位，位置固定在页面首位。
@@ -919,82 +935,83 @@ object SettingsSearchIndex {
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.show_candidates_window, P_ANDROID,
+            R.string.show_candidates_window, P_KEYBOARD,
             listOf("candidates mode", "显示候选窗口", "悬浮候选"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidates_font_size, P_ANDROID,
+            R.string.candidates_font_size, P_KEYBOARD,
             listOf("font size", "候选字体", "字号"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidates_window_radius, P_ANDROID,
+            R.string.candidates_window_radius, P_KEYBOARD,
             listOf("radius", "候选圆角", "圆角"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidates_position, P_ANDROID,
+            R.string.candidates_position, P_KEYBOARD,
             listOf("position", "候选位置", "位置"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.physical_keyboard_candidates_position, P_ANDROID,
+            R.string.physical_keyboard_candidates_position, P_KEYBOARD,
             listOf("position", "physical keyboard", "候选位置", "实体键盘", "跟随光标"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidates_window_padding, P_ANDROID,
+            R.string.candidates_window_padding, P_KEYBOARD,
             listOf("padding", "候选边距", "内边距"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidates_orientation, P_ANDROID,
+            R.string.candidates_orientation, P_KEYBOARD,
             listOf("orientation", "方向", "fangxiang", "横排", "竖排", "候选排列"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidates_window_min_width, P_ANDROID,
+            R.string.candidates_window_min_width, P_KEYBOARD,
             listOf("min width", "最小宽度", "宽度", "kuandu"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidate_highlight_radius, P_ANDROID,
+            R.string.candidate_highlight_radius, P_KEYBOARD,
             listOf("highlight", "高亮圆角", "选中圆角", "gaoliang"),
             route = SettingsRoute.CandidatesWindow
         ),
+        /* ===== Android：候选窗动画（已并入「主题 → 特效动画」） ===== */
         SettingsSearchEntry(
-            R.string.candidate_jelly_enabled, P_ANDROID,
+            R.string.candidate_jelly_enabled, P_EFFECTS,
             listOf("jelly", "candidate animation", "候选窗动效", "柔性形变", "弹出动画"),
-            route = SettingsRoute.CandidatesWindow
+            route = SettingsRoute.Theme
         ),
         SettingsSearchEntry(
-            R.string.candidate_jelly_move_enabled, P_ANDROID,
+            R.string.candidate_jelly_move_enabled, P_EFFECTS,
             listOf("move jelly", "位移形变", "位移动效", "跟随形变", "移动动画"),
-            route = SettingsRoute.CandidatesWindow
+            route = SettingsRoute.Theme
         ),
         SettingsSearchEntry(
-            R.string.candidate_follow_anim_enabled, P_ANDROID,
+            R.string.candidate_follow_anim_enabled, P_EFFECTS,
             listOf("caret following", "smooth", "跟随光标", "平滑移动", "smoothstep"),
-            route = SettingsRoute.CandidatesWindow
+            route = SettingsRoute.Theme
         ),
         SettingsSearchEntry(
-            R.string.candidate_jelly_strength, P_ANDROID,
+            R.string.candidate_jelly_strength, P_EFFECTS,
             listOf("deformation", "形变强度", "幅度"),
-            route = SettingsRoute.CandidatesWindow
+            route = SettingsRoute.Theme
         ),
         SettingsSearchEntry(
-            R.string.candidate_jelly_duration, P_ANDROID,
+            R.string.candidate_jelly_duration, P_EFFECTS,
             listOf("bounce duration", "回弹时长"),
-            route = SettingsRoute.CandidatesWindow
+            route = SettingsRoute.Theme
         ),
         SettingsSearchEntry(
-            R.string.candidate_follow_anim_duration, P_ANDROID,
+            R.string.candidate_follow_anim_duration, P_EFFECTS,
             listOf("movement duration", "移动时长"),
-            route = SettingsRoute.CandidatesWindow
+            route = SettingsRoute.Theme
         ),
         SettingsSearchEntry(
-            R.string.physical_keyboard_horizontal_candidate_bar, P_ANDROID,
+            R.string.physical_keyboard_horizontal_candidate_bar, P_KEYBOARD,
             listOf("physical keyboard", "物理键盘", "外接键盘", "水平候选栏"),
             route = SettingsRoute.CandidatesWindow
         ),
@@ -1108,10 +1125,12 @@ object SettingsSearchIndex {
 
         /* ===== Android：高级 ===== */
         SettingsSearchEntry(
-            R.string.advanced, P_ANDROID,
-            listOf("advanced", "高级", "gaoji", "其它", "其他"),
+            R.string.settings_advanced_options_title, P_ADVANCED_GROUP,
+            listOf("advanced", "高级", "gaoji", "其它", "其他", "兼容性"),
             route = SettingsRoute.Advanced
         ),
+        // 「附加组件」入口与搜索条目已删：Rime 插件属开发者范畴；
+        // 路由本体保留，自定义动作 addon_list 仍可打开该页。
         SettingsSearchEntry(
             R.string.ignore_sys_cursor, P_ADVANCED,
             listOf("cursor", "系统光标", "光标位置"),

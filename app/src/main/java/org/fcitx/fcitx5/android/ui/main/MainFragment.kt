@@ -4,6 +4,7 @@
  */
 package org.fcitx.fcitx5.android.ui.main
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -138,8 +139,30 @@ class MainFragment : PaddingPreferenceFragment() {
         })
     }
 
+    /** 直接打开独立 Activity 的行（如输入统计）。 */
+    private fun PreferenceCategory.addActivityPreference(
+        @StringRes title: Int,
+        @DrawableRes icon: Int,
+        activityClass: Class<out Activity>,
+        @StringRes summary: Int? = null
+    ) {
+        addPreference(object : Preference(requireContext()) {
+            override fun onBindViewHolder(holder: PreferenceViewHolder) {
+                super.onBindViewHolder(holder)
+                (holder.findViewById(android.R.id.summary) as? TextView)?.apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+            }
+        }.apply {
+            setup(getString(title), summary?.let { getString(it) }, icon) {
+                startActivity(Intent(requireContext(), activityClass))
+            }
+            widgetLayoutResource = R.layout.preference_settings_navigation
+        })
+    }
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        val rimeSettingsTitle = getString(R.string.rime_settings)
         searchEntries = SettingsSearchIndex.entries(requireContext())
 
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
@@ -149,18 +172,9 @@ class MainFragment : PaddingPreferenceFragment() {
             }
             addPreference(searchPreference)
 
-            // 中州韵引擎整块前置：引擎/方案/输入类型的切换是配置输入法的第一步，
-            // 放在「日常调整」之后容易被当成日常项。
-            addCategory(getString(R.string.settings_home_category_rime_engine)) {
-                addDestinationPreference(
-                    R.string.rime_settings,
-                    R.drawable.ic_status_rime,
-                    SettingsRoute.InputMethodConfig(rimeSettingsTitle, "rime"),
-                    R.string.settings_home_rime_engine_summary
-                )
-
-            }
-
+            // 一级入口按「日常 / 按需」两栏摆放。中州韵引擎归入「输入设置」的输入法分节
+            // （引擎、方案、模型都属输入法本身），首页不再单列一栏；「关于」归入「高级」；
+            // 输入统计与字词云是独立工具，直接放在首页。
             addCategory(getString(R.string.settings_home_category_daily)) {
                 addDestinationPreference(
                     R.string.settings_group_input,
@@ -168,14 +182,14 @@ class MainFragment : PaddingPreferenceFragment() {
                     SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT),
                     R.string.settings_group_input_summary
                 )
-                // 键盘直接复用既有的「虚拟键盘」页——那边已是五个子分组的列表，
-                // 再套一层分组页只会多一次点击、多一个重复入口。
                 addDestinationPreference(
                     R.string.settings_group_appearance,
                     R.drawable.ic_baseline_palette_24,
                     SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_APPEARANCE),
                     R.string.settings_group_appearance_summary
                 )
+                // 虚拟键盘直接复用既有的「虚拟键盘」页——那边已是按键、行为、反馈、
+                // 工具栏、自定义五个子分组的列表，再套一层分组页只会多一次点击。
                 addDestinationPreference(
                     R.string.settings_group_keyboard,
                     R.drawable.ic_baseline_keyboard_24,
@@ -191,18 +205,18 @@ class MainFragment : PaddingPreferenceFragment() {
             }
 
             addCategory(getString(R.string.settings_home_category_more)) {
-                // 数据与备份从「高级」拆出：导入导出是用户主动执行的独立任务，
-                // 与「兼容性开关」这种一次性配置混在一页里互相干扰。
+                // 统计是独立工具页，不是一组设置，直接列在首页。
+                addActivityPreference(
+                    R.string.stats_title,
+                    R.drawable.ic_baseline_list_alt_24,
+                    org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java,
+                    R.string.stats_summary
+                )
                 addDestinationPreference(
                     R.string.settings_group_advanced,
                     R.drawable.ic_baseline_more_horiz_24,
-                    SettingsRoute.Advanced,
+                    SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_ADVANCED),
                     R.string.settings_group_advanced_summary
-                )
-                addDestinationPreference(
-                    R.string.about,
-                    R.drawable.ic_baseline_info_24,
-                    SettingsRoute.About
                 )
             }
 

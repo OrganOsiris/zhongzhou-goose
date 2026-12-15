@@ -20,6 +20,7 @@ import androidx.core.text.inSpans
 import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.RecyclerView
 import androidx.tracing.trace
+import com.google.android.flexbox.FlexWrap
 import com.google.android.flexbox.FlexboxLayoutManager
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -46,6 +47,7 @@ import org.fcitx.fcitx5.android.input.candidates.expanded.decoration.FlexboxVert
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AlwaysFillWidth
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AutoFillWidth
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.NeverFillWidth
+import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.ScrollableRow
 import org.fcitx.fcitx5.android.input.dependency.UniqueViewComponent
 import org.fcitx.fcitx5.android.input.dependency.context
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
@@ -69,7 +71,8 @@ class HorizontalCandidateComponent :
     private val highlightFirstCandidate by AppPrefs.getInstance().keyboard.highlightFirstCandidate
     private val horizontalCandidateOverflowScroll =
         AppPrefs.getInstance().keyboard.horizontalCandidateOverflowScroll
-    private var horizontalOverflowEnabled = horizontalCandidateOverflowScroll.getValue()
+    private var horizontalOverflowEnabled =
+        horizontalCandidateOverflowScroll.getValue() && fillStyle != ScrollableRow
     private var adapterCreated = false
     private val maxSpanCountPref by lazy {
         AppPrefs.getInstance().keyboard.run {
@@ -288,6 +291,15 @@ class HorizontalCandidateComponent :
         total: Int,
         activeIndex: Int,
     ) {
+        if (fillStyle == ScrollableRow) {
+            // 整栏滚动模式：所有候选都留在 adapter 里（不做窗口截断），
+            // 高亮项不在可视范围时直接把它滚动进来即可。
+            val relativeActiveIndex = activeIndex - adapter.indexOffset
+            if (relativeActiveIndex >= 0) {
+                layoutManager.scrollToPosition(relativeActiveIndex)
+            }
+            return
+        }
         if (view.isComputingLayout) {
             // The posted drain can still lose a race with a newer layout pass;
             // never notify from inside layout — re-queue and return.
@@ -323,10 +335,14 @@ class HorizontalCandidateComponent :
     }
 
     fun setHorizontalOverflowEnabled(enabled: Boolean) {
-        if (horizontalOverflowEnabled == enabled) return
-        horizontalOverflowEnabled = enabled
+        // 整栏滚动（ScrollableRow）模式下单项内部滚动没有意义：格子按内容宽度排布，
+        // 不存在「单项文字超宽」，而两项同时开启会让 ScrollableCandidateGestureView
+        // 与整栏 RecyclerView 的横滑手势互相打架，这里强制关闭单项滚动。
+        val effective = enabled && fillStyle != ScrollableRow
+        if (horizontalOverflowEnabled == effective) return
+        horizontalOverflowEnabled = effective
         if (adapterCreated) {
-            adapter.setHorizontalOverflowEnabled(enabled)
+            adapter.setHorizontalOverflowEnabled(effective)
         }
     }
 
@@ -373,7 +389,13 @@ class HorizontalCandidateComponent :
     val layoutManager: FlexboxLayoutManager by lazy {
         object : FlexboxLayoutManager(context) {
             override fun canScrollVertically() = false
-            override fun canScrollHorizontally() = false
+
+            // 整栏滚动模式下候选排成一行、超出部分横向滑动；
+            // 其余模式仍然是换行铺满，禁止整栏横滑。
+            // 要求 NOWRAP 已生效，避免模式切换的过渡态出现「多行 + 整栏横滑」的错乱组合。
+            override fun canScrollHorizontally() =
+                fillStyle == ScrollableRow && flexWrap == FlexWrap.NOWRAP
+
             override fun onLayoutCompleted(state: RecyclerView.State) {
                 super.onLayoutCompleted(state)
                 val cnt = this.childCount
@@ -653,8 +675,19 @@ class HorizontalCandidateComponent :
         // 候选内容没变（例如只移动了高亮）时 generation 不动，展开面板就不会重新分页。
         val generationChanged = candidateGeneration.onCandidates(candidates, total)
         val maxSpanCount = maxSpanCount()
+        // 整栏滚动模式必须单行（不换行）；其余模式恢复换行铺满。
+        // setFlexWrap 值未变化时是 no-op，不会触发多余的重布局。
+        layoutManager.flexWrap =
+            if (fillStyle == ScrollableRow) FlexWrap.NOWRAP else FlexWrap.WRAP
         when (fillStyle) {
             NeverFillWidth -> {
+                layoutMinWidth = 0
+                layoutFlexGrow = 0f
+                secondLayoutPassNeeded = false
+            }
+            ScrollableRow -> {
+                // 格子按内容宽度（下限 40dp）排成一行，超出屏幕的部分整栏横滑；
+                // 不均分、不拉伸、不换行，也没有第二趟布局。
                 layoutMinWidth = 0
                 layoutFlexGrow = 0f
                 secondLayoutPassNeeded = false

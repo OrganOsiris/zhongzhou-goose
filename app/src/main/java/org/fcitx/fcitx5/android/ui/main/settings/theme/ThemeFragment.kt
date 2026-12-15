@@ -28,12 +28,14 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.Keep
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
 import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentContainerView
+import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -41,6 +43,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -57,6 +60,7 @@ import org.fcitx.fcitx5.android.input.candidates.candidateSurface
 import org.fcitx.fcitx5.android.input.font.FontRole
 import org.fcitx.fcitx5.android.input.font.ShellFonts
 import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
+import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.withSettingsPage
 import org.fcitx.fcitx5.android.utils.importErrorDialog
 import org.fcitx.fcitx5.android.utils.isDarkMode
@@ -70,13 +74,15 @@ import org.fcitx.fcitx5.android.ui.main.settings.theme.CustomThemeActivity.Edito
 
 class ThemeFragment : Fragment() {
 
+    private val viewModel: MainViewModel by activityViewModels()
+
     private var scrollView: NestedScrollView? = null
     private var previewUi: KeyboardPreviewUi? = null
     private var activeThemeLabel: TextView? = null
     private var sunButton: ImageView? = null
     private var moonButton: ImageView? = null
-    private var keyboardStyleHeader: View? = null
-    private var horizontalAdapter: ThemeFamilyAdapter? = null
+    private var familyAdapter: ThemeFamilyAdapter? = null
+    private var tabsView: TabLayout? = null
     private var allThemesDialog: AlertDialog? = null
     private var allThemesGridAdapter: ThemeFamilyAdapter? = null
 
@@ -204,6 +210,7 @@ class ThemeFragment : Fragment() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_PREVIEW_DARK, previewDarkMode)
+        outState.putInt(STATE_TAB, tabsView?.selectedTabPosition ?: 0)
     }
 
     private fun fitPreviewWithin(maxWidth: Int, maxHeight: Int) {
@@ -295,6 +302,12 @@ class ThemeFragment : Fragment() {
             addView(inner, FrameLayout.LayoutParams(matchParent, wrapContent))
         }
 
+        // 皮肤亮暗内嵌在主题库标签中，位于预览卡与皮肤列表之间：
+        // 换皮肤时最常动亮暗开关，放正上方顺手（见 SkinAppearanceFragment）。
+        val skinAppearanceContainer = FragmentContainerView(this).apply {
+            id = R.id.theme_skin_appearance_container
+        }
+
         // 中部：主题库（横向滑动）
         val libraryHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -336,28 +349,32 @@ class ThemeFragment : Fragment() {
             }, LinearLayout.LayoutParams(wrapContent, wrapContent))
         }
 
-        val hAdapter = ThemeFamilyAdapter(
-            horizontal = true,
+        val familyAdapter = ThemeFamilyAdapter(
+            horizontal = false,
             onSelect = { family -> onFamilySelected(family) },
             onMore = { family, _ -> showFamilyMenu(family) }
-        ).also { horizontalAdapter = it }
+        ).also { this@ThemeFragment.familyAdapter = it }
 
-        val horizontalList = RecyclerView(this).apply {
-            layoutManager = LinearLayoutManager(this@with, LinearLayoutManager.HORIZONTAL, false)
-            adapter = hAdapter
+        // 主题库已独立成标签页，卡片改为竖向两列：一屏能看到更多皮肤，也不必再横向滑动。
+        val familyList = RecyclerView(this).apply {
+            layoutManager = GridLayoutManager(this@with, 2)
+            adapter = familyAdapter
             clipToPadding = false
             setPadding(dp(16), 0, dp(16), 0)
             isNestedScrollingEnabled = false
             addItemDecoration(object : RecyclerView.ItemDecoration() {
                 override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
                     val pos = parent.getChildAdapterPosition(view)
-                    if (pos > 0) outRect.left = dp(12)
+                    val col = pos % 2
+                    outRect.left = if (col == 0) 0 else dp(6)
+                    outRect.right = if (col == 1) 0 else dp(6)
+                    outRect.bottom = dp(14)
                 }
             })
         }
 
         val swipeHint = TextView(this).apply {
-            text = "左右滑动，选择喜欢的皮肤"
+            text = "点按皮肤即可应用"
             textSize = 12.5f
             gravity = Gravity.CENTER
             setTextColor(settingsColor(android.R.attr.colorAccent))
@@ -387,10 +404,15 @@ class ThemeFragment : Fragment() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurface))
             setPadding(dp(16), dp(14), dp(16), dp(4))
-        }.also { keyboardStyleHeader = it }
+        }
 
         val styleContainer = FragmentContainerView(this).apply {
             id = R.id.theme_keyboard_style_container
+        }
+
+        // 第三个标签：特效动画（内嵌 EffectsSettingsFragment，与键盘样式同域但互不干扰）
+        val effectsContainer = FragmentContainerView(this).apply {
+            id = R.id.theme_effects_container
         }
 
         val contentColumn = LinearLayout(this).apply {
@@ -398,14 +420,50 @@ class ThemeFragment : Fragment() {
             addView(previewCard, LinearLayout.LayoutParams(matchParent, wrapContent).apply {
                 setMargins(dp(16), dp(8), dp(16), 0)
             })
+            addView(skinAppearanceContainer, LinearLayout.LayoutParams(matchParent, wrapContent))
             addView(libraryHeader, LinearLayout.LayoutParams(matchParent, wrapContent))
-            addView(horizontalList, LinearLayout.LayoutParams(matchParent, wrapContent))
+            addView(familyList, LinearLayout.LayoutParams(matchParent, wrapContent))
             addView(swipeHint, LinearLayout.LayoutParams(matchParent, wrapContent))
             addView(actionsRow, LinearLayout.LayoutParams(matchParent, wrapContent))
             addView(styleHeader, LinearLayout.LayoutParams(matchParent, wrapContent))
             addView(styleContainer, LinearLayout.LayoutParams(matchParent, wrapContent))
+            addView(effectsContainer, LinearLayout.LayoutParams(matchParent, wrapContent))
             setPadding(0, 0, 0, dp(24))
         }
+
+        // 三块内容用标签切换：主题库（预览 + 皮肤亮暗 + 皮肤列表）、键盘样式、特效动画。
+        // 原先是一路往下滚，皮肤多的时候「键盘样式」要滚很久；分标签后互不挤占高度。
+        val skinViews = listOf(previewCard, skinAppearanceContainer, libraryHeader, familyList, swipeHint, actionsRow)
+        val styleViews = listOf(styleHeader, styleContainer)
+        val effectsViews = listOf(effectsContainer)
+
+        fun applyTab(index: Int) {
+            skinViews.forEach { it.isVisible = index == 0 }
+            styleViews.forEach { it.isVisible = index == 1 }
+            effectsViews.forEach { it.isVisible = index == 2 }
+        }
+
+        val tabs = TabLayout(this).apply {
+            setBackgroundColor(settingsColor(com.google.android.material.R.attr.colorSurfaceContainer))
+            setTabTextColors(
+                settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant),
+                settingsColor(androidx.appcompat.R.attr.colorPrimary)
+            )
+            tabMode = TabLayout.MODE_FIXED
+            tabGravity = TabLayout.GRAVITY_FILL
+            addTab(newTab().setText(R.string.theme_library))
+            addTab(newTab().setText(R.string.keyboard_style))
+            addTab(newTab().setText(R.string.effects_title))
+            addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+                override fun onTabSelected(tab: TabLayout.Tab) {
+                    applyTab(tab.position)
+                }
+
+                override fun onTabUnselected(tab: TabLayout.Tab) {}
+
+                override fun onTabReselected(tab: TabLayout.Tab) {}
+            })
+        }.also { tabsView = it }
 
         val scroll = NestedScrollView(this).apply {
             isFillViewport = true
@@ -432,19 +490,64 @@ class ThemeFragment : Fragment() {
             }
         }.also { scrollView = it }
 
+        // 先读待滚动键：子 Fragment 的 onViewCreated 会消费它，晚读就拿不到了。
+        val pendingKey = viewModel.peekPendingPreferenceScrollKey()
+
+        if (childFragmentManager.findFragmentById(R.id.theme_skin_appearance_container) == null) {
+            childFragmentManager.beginTransaction()
+                .replace(R.id.theme_skin_appearance_container, SkinAppearanceFragment())
+                .commitNowAllowingStateLoss()
+        }
         if (childFragmentManager.findFragmentById(R.id.theme_keyboard_style_container) == null) {
             childFragmentManager.beginTransaction()
                 .replace(R.id.theme_keyboard_style_container, ThemeSettingsFragment())
+                .commitNowAllowingStateLoss()
+        }
+        if (childFragmentManager.findFragmentById(R.id.theme_effects_container) == null) {
+            childFragmentManager.beginTransaction()
+                .replace(R.id.theme_effects_container, EffectsSettingsFragment())
                 .commitNowAllowingStateLoss()
         }
 
         refreshFamilies()
         updateToggleVisuals()
 
-        if (arguments?.getBoolean("showKeyboardStyle") == true) scroll.post { scrollToKeyboardStyle() }
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(tabs, LinearLayout.LayoutParams(matchParent, wrapContent))
+            addView(scroll, LinearLayout.LayoutParams(matchParent, 0, 1f))
+        }
 
-        withSettingsPage(scroll)
+        // 搜索跳转进来时，按待滚动项所属的标签页直接定位：设置项在哪个标签里，就打开哪个标签。
+        val savedTab = savedInstanceState?.getInt(STATE_TAB)
+        val initialTab = savedTab ?: when {
+            arguments?.getBoolean("showKeyboardStyle") == true -> 1
+            pendingKey != null -> when {
+                isEffectPreferenceKey(pendingKey) -> 2
+                // 皮肤亮暗键已搬到「主题库」标签（SkinAppearanceFragment）
+                pendingKey in SKIN_APPEARANCE_KEYS -> 0
+                else -> 1
+            }
+            else -> 0
+        }
+        // 首个标签默认就是选中态，select() 不会触发回调，所以先显式套用一次初始状态。
+        applyTab(initialTab)
+        tabs.getTabAt(initialTab)?.select()
+
+        withSettingsPage(page)
     }
+
+    /** 特效动画标签页里的偏好键前缀，见 [EffectsSettingsFragment]。 */
+    private fun isEffectPreferenceKey(key: String): Boolean =
+        key.startsWith("key_effect_") || key.startsWith("landed_") || key.startsWith("key_jelly_") ||
+            key.startsWith("candidate_jelly_") || key.startsWith("candidate_follow_anim_") ||
+            key == "toolbar_candidate_animation"
+
+    /** 「主题库」标签里皮肤亮暗分节的偏好键（PREFERENCE_KEYS 映射后的键名）。 */
+    private val SKIN_APPEARANCE_KEYS = setOf(
+        "follow_system_dark_mode", "random_theme_on_show",
+        "light_mode_theme", "dark_mode_theme",
+    )
 
     private fun themeActionButton(label: Int, icon: Int, onClick: () -> Unit) =
         MaterialButton(requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
@@ -506,7 +609,7 @@ class ThemeFragment : Fragment() {
     private fun refreshFamilies() {
         val families = ThemeManager.getAllThemeFamilies()
         val active = ThemeManager.activeThemeFamily(families)
-        horizontalAdapter?.submit(families, active.id)
+        familyAdapter?.submit(families, active.id)
         allThemesGridAdapter?.submit(families, active.id)
         refreshPreviewAndSelection(active)
     }
@@ -517,7 +620,7 @@ class ThemeFragment : Fragment() {
             previewDarkMode = ThemeManager.prefs.fixedDarkMode.getValue()
         }
         activeThemeLabel?.text = "使用中 · ${family.displayName}"
-        horizontalAdapter?.updateActive(family.id)
+        familyAdapter?.updateActive(family.id)
         allThemesGridAdapter?.updateActive(family.id)
         previewUi?.setTheme(family.themeFor(previewDarkMode))
         updateToggleVisuals()
@@ -1157,12 +1260,6 @@ class ThemeFragment : Fragment() {
         refreshFamilies()
     }
 
-    private fun scrollToKeyboardStyle() {
-        val scroll = scrollView ?: return
-        val header = keyboardStyleHeader ?: return
-        scroll.smoothScrollTo(0, header.top)
-    }
-
     override fun onDestroyView() {
         ThemeManager.removeOnChangedListener(onThemeChangeListener)
         ThemeManager.removeOnThemeListChangedListener(onThemeListChangeListener)
@@ -1174,14 +1271,15 @@ class ThemeFragment : Fragment() {
         activeThemeLabel = null
         sunButton = null
         moonButton = null
-        keyboardStyleHeader = null
-        horizontalAdapter = null
+        tabsView = null
+        familyAdapter = null
         scrollView = null
         super.onDestroyView()
     }
 
     companion object {
         private const val STATE_PREVIEW_DARK = "preview_dark_mode"
+        private const val STATE_TAB = "theme_page_tab"
         internal const val REQUEST_THEME_ACTION = "theme_library_action"
         internal const val THEME_ACTION = "action"
         internal const val ACTION_ADD = "add"

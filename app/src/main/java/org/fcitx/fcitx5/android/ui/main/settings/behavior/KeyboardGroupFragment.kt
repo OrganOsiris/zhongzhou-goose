@@ -409,8 +409,9 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
             ),
             // 工具栏只保留真正属于工具栏自身的项；候选栏样式与语音已各自成组。
             // 「工具栏大小」是工具栏自身尺寸，放这里才符合"工具栏的设置进工具栏组"的直觉。
+            // 「工具栏与候选栏切换动画」属于动效，已移到「主题 → 特效动画」。
             GROUP_TOOLBAR to setOf(
-                "toolbar_height_percent", "toolbar_candidate_animation",
+                "toolbar_height_percent",
                 "inline_suggestions", "toolbar_num_row_on_password",
             ),
             GROUP_CANDIDATE to setOf(

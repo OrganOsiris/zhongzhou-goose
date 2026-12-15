@@ -479,6 +479,7 @@
     <string name="horizontal_candidate_never_fill">从不填充宽度</string>
     <string name="horizontal_candidate_auto_fill">按需填充宽度</string>
     <string name="horizontal_candidate_always_fill">总是填充宽度</string>
+    <string name="horizontal_candidate_scrollable_row">横排滚动（不换行）</string>
     <string name="inline_suggestions">显示内嵌自动填充建议</string>
     <string name="delete_all_except_pinned">要删除所有未置顶条目吗？</string>
     <string name="num_items_deleted">已删除 %1$d 项</string>
@@ -690,6 +691,7 @@
     <string name="flip_vertically">垂直翻转</string>
     <string name="crop">裁剪</string>
     <string name="candidates_window">候选窗口</string>
+    <string name="candidates_window_summary">悬浮窗、字体大小与跟随位置</string>
     <string name="show_candidates_window">显示候选窗口</string>
     <string name="candidates_window_radius">候选窗口圆角半径</string>
     <string name="follow_input_device">根据输入设备而定</string>
@@ -1226,21 +1228,33 @@
     <!-- 设置首页分组 -->
     <string name="settings_home_category_rime_engine">中州韵引擎</string>
     <string name="settings_home_rime_engine_summary">输入方案、部署与用户词典</string>
-    <string name="settings_home_category_daily">日常调整</string>
-    <string name="settings_home_category_more">按需进入</string>
-    <string name="settings_group_input">输入与候选</string>
-    <string name="settings_group_input_summary">候选栏、候选窗口与语音输入</string>
-    <string name="settings_group_keyboard">键盘</string>
-    <string name="settings_group_keyboard_summary">按键和工具栏设置、键盘布局自定义</string>
+    <string name="settings_home_category_daily">日常设置</string>
+    <string name="settings_home_category_more">按需设置</string>
+    <string name="settings_group_input">输入设置</string>
+    <string name="settings_group_input_summary">输入法、输入方案与语音</string>
+    <string name="settings_group_keyboard">虚拟键盘</string>
+    <string name="settings_group_keyboard_summary">尺寸、形态、布局、按键与候选</string>
     <string name="settings_group_appearance">外观</string>
-    <string name="settings_group_appearance_summary">主题、图标和字体</string>
+    <string name="settings_group_appearance_summary">主题、图标、字体与特效</string>
     <string name="settings_group_convenience">便捷功能</string>
-    <string name="settings_group_convenience_summary">剪贴板、文本编辑、表情符号与插件设置</string>
-    <string name="settings_group_data">数据备份与词库同步</string>
-    <string name="settings_group_data_summary">应用数据管理、用户词库同步</string>
+    <string name="settings_group_convenience_summary">剪贴板、文本编辑、表情与语音</string>
+    <string name="settings_group_data">数据与备份</string>
+    <string name="settings_group_data_summary">输入统计、键盘布局与配置备份</string>
     <string name="data_backup_user_data_category">应用数据管理</string>
     <string name="settings_group_advanced">高级</string>
-    <string name="settings_group_advanced_summary">附加组件、兼容性开关与开发者选项</string>
+    <string name="settings_group_advanced_summary">全局选项、插件、关于与开发者</string>
+
+    <!-- 分组页内的分节标签（只有条目较多的分组才分节） -->
+    <string name="settings_section_input_method">输入法</string>
+    <string name="settings_section_voice">语音</string>
+    <string name="settings_section_icons_fonts">图标与字体</string>
+
+    <!-- 主题页的「特效动画」标签 -->
+    <string name="effects_title">特效动画</string>
+    <string name="effects_candidate_animation">候选窗动画</string>
+    <string name="effects_toolbar_animation">工具栏与候选栏</string>
+    <string name="settings_advanced_options_title">全局选项</string>
+    <string name="settings_advanced_options_summary">窗口兼容性与光标、动画开关</string>
 
     <!-- 键盘形态：分体、浮动与单手 -->
     <string name="keyboard_modes_title">分体、浮动与单手键盘</string>
