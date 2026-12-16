@@ -810,6 +810,7 @@ function dialogSpec(t, title, purposeId, input, messageTone = "") {
   return {
     maxWidth: 360,
     maxHeight: 460,
+    selectValueMode: "value", notifySelectChange: true,
     layout: {
       type: "column",
       gap: 8,

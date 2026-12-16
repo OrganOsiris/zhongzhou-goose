@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior.editor
 
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import android.app.Activity
 import android.content.DialogInterface
 import android.content.Intent
@@ -34,6 +36,61 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
 class StandaloneEditorDraftTest {
+
+    @Test fun editingDuringPopupSaveKeepsTheLaterDraftDirtyAndBlocksOverlappingExports() {
+        val editor = Robolectric.buildActivity(PopupEditorActivity::class.java).setup()
+        val activity = editor.get()
+        val file = requireNotNull(UserConfigFiles.popupPresetJson())
+        val previous = file.takeIf { it.isFile }?.readBytes()
+        try {
+            val main = shadowOf(Looper.getMainLooper())
+            main.idle()
+            val entries = popupEntries(activity)
+            entries["draft-key"] = mutableListOf(JsonPrimitive("before"))
+            val menu = MenuBuilder(activity)
+            activity.onCreateOptionsMenu(menu)
+            val save = menu.getItem(0)
+            val export = menu.getItem(1)
+            fun assertBackConfirmsDiscard() {
+                activity.onBackPressedDispatcher.onBackPressed()
+                assertFalse(activity.isFinishing)
+                val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+                assertTrue(dialog.isShowing)
+                dialog.dismiss()
+            }
+
+            // Hold the real writer at the file boundary until the list has changed in place.
+            val locks = ReflectionHelpers.getStaticField<Array<Any>>(FileUtil::class.java, "writeLocks")
+            val lock = locks[(file.canonicalPath.hashCode() and Int.MAX_VALUE) % locks.size]
+            synchronized(lock) {
+                assertTrue(activity.onOptionsItemSelected(save))
+                main.idle()
+                val values = entries.remove("draft-key")!!
+                assertBackConfirmsDiscard()
+                values[0] = JsonPrimitive("after")
+                entries["draft-key"] = values
+                ReflectionHelpers.callInstanceMethod<Void>(activity, "updateSaveButtonState")
+                assertFalse(save.isEnabled)
+                assertFalse(export.isEnabled)
+                assertTrue(activity.onOptionsItemSelected(export))
+            }
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (!export.isEnabled && System.nanoTime() < deadline) {
+                Thread.sleep(5)
+                main.idle()
+            }
+            assertTrue(export.isEnabled)
+            val saved = Json.decodeFromString<Map<String, List<String>>>(file.readText())
+            assertEquals(listOf("before"), saved["draft-key"])
+            assertEquals(listOf(JsonPrimitive("after")), entries["draft-key"])
+            assertTrue(save.isEnabled)
+            assertBackConfirmsDiscard()
+        } finally {
+            finish(editor)
+            if (previous == null) file.delete() else file.writeBytes(previous)
+        }
+    }
+
     private fun parcel(state: Bundle): Bundle {
         val p = Parcel.obtain()
         return try { p.writeBundle(state); p.setDataPosition(0); p.readBundle(javaClass.classLoader)!! }
@@ -56,7 +113,7 @@ class StandaloneEditorDraftTest {
         ReflectionHelpers.callInstanceMethod<Void>(a, "updateSaveButtonState")
         return ReflectionHelpers.getField(a, "hasChanges")
     }
-    private fun popupEntries(a: PopupEditorActivity): MutableMap<String, MutableList<String>> =
+    private fun popupEntries(a: PopupEditorActivity): MutableMap<String, MutableList<JsonElement>> =
         ReflectionHelpers.getField(a, "entries")
 
     @Test fun macroRestoresItsDraftAndOriginalBaselineAcrossTwoFreshActivities() {
@@ -111,10 +168,10 @@ class StandaloneEditorDraftTest {
     @Test fun popupRestoresInsertedRowsAndItsOriginalComparisonSnapshot() {
         val first = Robolectric.buildActivity(PopupEditorActivity::class.java).setup()
         val before = popupEntries(first.get()).mapValues { it.value.toList() }
-        popupEntries(first.get())["draft-key"] = mutableListOf("one", "two")
+        popupEntries(first.get())["draft-key"] = mutableListOf(JsonPrimitive("one"), JsonPrimitive("two"))
         val second = Robolectric.buildActivity(PopupEditorActivity::class.java).setup(state(first))
         try {
-            assertEquals(listOf("one", "two"), popupEntries(second.get())["draft-key"])
+            assertEquals(listOf(JsonPrimitive("one"), JsonPrimitive("two")), popupEntries(second.get())["draft-key"])
             assertTrue(ReflectionHelpers.callInstanceMethod(second.get(), "hasChanges"))
             popupEntries(second.get()).clear(); popupEntries(second.get()).putAll(before.mapValues { it.value.toMutableList() })
             assertFalse(ReflectionHelpers.callInstanceMethod(second.get(), "hasChanges"))
@@ -130,7 +187,7 @@ class StandaloneEditorDraftTest {
         val editor = Robolectric.buildActivity(PopupEditorActivity::class.java).setup()
         try {
             val entries = popupEntries(editor.get())
-            for ((key, values) in bundled) assertEquals(key, values, entries[key])
+            for ((key, values) in bundled) assertEquals(key, values.map(::JsonPrimitive), entries[key])
             assertFalse(ReflectionHelpers.callInstanceMethod(editor.get(), "hasChanges"))
         } finally { finish(editor) }
     }

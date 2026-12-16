@@ -101,6 +101,7 @@ import org.fcitx.fcitx5.android.input.effect.EffectStore
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardSearchController
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
+import org.fcitx.fcitx5.android.input.popup.ToolbarFolderPopup
 import org.fcitx.fcitx5.android.input.voice.js.JsAppDialog
 import org.fcitx.fcitx5.android.input.voice.js.JsAppInputConnection
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
@@ -1511,6 +1512,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onWindowHidden() {
+        toolbarFolderPopup.dismiss()
+        textProcessing.detach()
         inputView?.clearTypingEffects()
         inputView?.onFloatingWindowHidden()
         FcitxDaemon.setKeyboardWindowVisible(false)
@@ -2100,6 +2103,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     fun stopClipboardSearch() { ClipboardSearchController.stop() }
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
+        toolbarFolderPopup.dismiss()
+        textProcessing.detach()
         inputView?.onEditorInputSessionStarting()
         inputView?.clearTypingEffects()
         statisticsStore?.endSession()
@@ -2502,6 +2507,10 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        toolbarFolderPopup.dismiss()
+        textProcessing.detach()
+        // A gesture may still be initializing its App before a window is attached.
+        jsAppDismiss?.invoke()
         inputView?.clearTypingEffects()
         statisticsStore?.endSession()
         Timber.d("onFinishInputView: finishingInput=$finishingInput")
@@ -2529,6 +2538,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInput() {
+        toolbarFolderPopup.dismiss()
         inputView?.clearTypingEffects()
         jsAppDismiss?.invoke()
         editorSession.end()
@@ -2564,6 +2574,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onDestroy() {
+        toolbarFolderPopup.dismiss()
         FcitxDaemon.setKeyboardWindowVisible(false)
         jsAppDismiss?.invoke()
         editorSession.end()
@@ -2614,6 +2625,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
     }
 
+    internal val toolbarFolderPopup = ToolbarFolderPopup(this)
+    internal val isPasswordEditor get() = capabilityFlags.has(CapabilityFlag.Password)
     private var showingDialog: Dialog? = null
 
     // Selection menus keep the editor's window focus. Deliver keys through the
@@ -2621,6 +2634,10 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     // predictive-Back devices InputMethodService's own compatibility callback
     // converts the gesture to these same onKeyDown/onKeyUp calls.
     private fun dispatchDialogKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && toolbarFolderPopup.isShowing) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) toolbarFolderPopup.dismiss()
+            return true
+        }
         val dialog = showingDialog?.takeIf { it.isShowing } ?: return false
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             // A non-focusable Dialog does not consume Back DOWN itself. Returning
