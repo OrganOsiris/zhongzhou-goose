@@ -5,21 +5,29 @@
  * 每次按键向它投递一个 KeyHit，它在 onDraw 里按当前样式绘制粒子，
  * 用 Choreographer 逐帧刷新，粒子寿命结束后自动停止调度。
  *
- * 全部为 Kotlin/Canvas 自绘：不触碰 native，不依赖 GPU 特殊能力。
+ * 龙游与电弧改用 CC0 黑白位图 + 当前光效颜色滤镜（见 drawable-nodpi），
+ * 其余粒子特效仍是 Kotlin/Canvas 自绘：不触碰 native，不依赖 GPU 特殊能力。
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.View
+import org.fcitx.fcitx5.android.R
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -46,6 +54,9 @@ private data class Particle(
     val spin: Float
 )
 
+/** 电弧折线的一个落点；重复按同一个键只刷新时刻，不重复入队。 */
+private class ArcNode(var x: Float, var y: Float, var at: Long)
+
 /**
  * 一次按键产生的效果批次。同一批粒子共享起始时间与样式，便于统一淡出。
  *
@@ -67,13 +78,22 @@ private class HitBatch(
     var keyUnit: Float = 0f,
     // 默认值 = KeyEffectView 里的 TRAIL_IDLE_MS(500) / TRAIL_FADE_MS(450)；
     // 这里是 top-level 类，无法引用 KeyEffectView.companion 的常量，故写字面量。
-    /** 抵达终点后等待新落点的时长。电弧比星轨/龙游停留更久，故按样式区分。 */
+    /** 抵达终点后等待新落点的时长（星轨/龙游用）。 */
     var idleMs: Long = 500L,
-    /** 淡出时长。电弧同样拉长，避免一闪即逝。 */
+    /** 淡出时长（星轨/龙游用）。 */
     var fadeMs: Long = 450L
 ) {
     /** trail 样式的轨迹链：多次按键的曲线段依次拼接，null = 普通批次 */
     var chain: TrailChain? = null
+
+    /** 电弧专用：最近最多四个落点，null = 非电弧批次 */
+    var arcNodes: ArrayList<ArcNode>? = null
+
+    /** 电弧专用：最后一次落键时刻；超过保持时间后整条折线淡出 */
+    var arcLastHitAt: Long = 0L
+
+    /** 电弧专用：淡出开始时刻，-1 = 尚未开始 */
+    var arcFadeStartAt: Long = -1L
 
     /** trail 当前配色：每次追加轨迹段时更新，龙身按它派生深浅色 */
     var tint: Int = Color.WHITE
@@ -259,22 +279,27 @@ class KeyEffectView @JvmOverloads constructor(
         style = Paint.Style.STROKE
     }
     private val wavePath = Path()
-    private val dragonBodyPath = Path()
     private val dragonDetailPath = Path()
 
-    /** 星轨采样缓冲，避免逐帧分配。 */
-    private val dragonX = FloatArray(MAX_DRAGON_SAMPLES)
-    private val dragonY = FloatArray(MAX_DRAGON_SAMPLES)
-    private val dragonNx = FloatArray(MAX_DRAGON_SAMPLES)
-    private val dragonNy = FloatArray(MAX_DRAGON_SAMPLES)
-    private val dragonW = FloatArray(MAX_DRAGON_SAMPLES)
     private val scratchPoint = FloatArray(2)
     private val scratchTail = FloatArray(2)
     private val scratchHead = FloatArray(2)
-    /** 电弧折线缓冲，避免逐帧分配 */
-    private val arcX = FloatArray(MAX_ARC_SEGMENTS + 1)
-    private val arcY = FloatArray(MAX_ARC_SEGMENTS + 1)
-    private val arcPath = Path()
+
+    /**
+     * 龙游 / 电弧使用 OpenClipart 的 CC0 黑白剪影素材（Dragon Silhouette #96469 /
+     * Lightning Bolt #323469），运行时只按当前光效颜色做 SRC_IN 滤镜。
+     * 原图是透明底，颜色与白色细节都由素材自身的 alpha 决定，不再在代码里画矢量龙/闪电。
+     */
+    private val dragonBitmap: Bitmap? by lazy {
+        runCatching { BitmapFactory.decodeResource(resources, R.drawable.key_effect_dragon) }.getOrNull()
+    }
+    private val boltBitmap: Bitmap? by lazy {
+        runCatching { BitmapFactory.decodeResource(resources, R.drawable.key_effect_bolt) }.getOrNull()
+    }
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val bitmapSrcRect = Rect()
+    private val bitmapDstRect = RectF()
+    private var cachedBitmapFilterColor = Int.MIN_VALUE
 
     private val batches = ArrayDeque<HitBatch>()
     private val landedBatches = ArrayDeque<LandedBatch>()
@@ -334,8 +359,12 @@ class KeyEffectView @JvmOverloads constructor(
             style
         }
         val now = SystemClock.uptimeMillis()
-        val trailStyle = effective == KeyEffectStyle.METEOR ||
-            effective == KeyEffectStyle.DRAGON || effective == KeyEffectStyle.ARC
+        // 电弧不再沿用星轨轨迹链：只记最近四个按键，按折线连起来后整体淡出。
+        if (effective == KeyEffectStyle.ARC) {
+            addArcHit(centerX, centerY, keyWidth, keyHeight, now)
+            return
+        }
+        val trailStyle = effective == KeyEffectStyle.METEOR || effective == KeyEffectStyle.DRAGON
 
         if (trailStyle) {
             // 星轨 / 龙游：全程只养一条。特效还活着就把本次按键作为新轨迹段
@@ -394,6 +423,63 @@ class KeyEffectView @JvmOverloads constructor(
     }
 
     /**
+     * 电弧落点：最多保留最近四个按键中心。重复敲同一键只刷新时刻；
+     * 每次新落点都把整条折线从淡出状态拉回，停止按键后再让拖尾整体消失。
+     */
+    private fun addArcHit(
+        centerX: Float,
+        centerY: Float,
+        keyWidth: Float,
+        keyHeight: Float,
+        now: Long
+    ) {
+        val keyUnit = trailKeyUnit(keyWidth, keyHeight)
+        var batch = batches.lastOrNull { it.style == KeyEffectStyle.ARC && it.arcNodes != null }
+        if (batch == null) {
+            batch = HitBatch(
+                emptyList(), KeyEffectStyle.ARC, now,
+                ARC_HOLD_MS + ARC_FADE_MS,
+                keyUnit = keyUnit
+            ).apply {
+                arcNodes = ArrayList()
+                expireAt = Long.MAX_VALUE
+            }
+            batches.addLast(batch)
+            if (batches.size > MAX_BATCHES) batches.removeFirst()
+        }
+
+        val nodes = batch.arcNodes ?: return
+        val last = nodes.lastOrNull()
+        if (last == null || hypot(centerX - last.x, centerY - last.y) >= ARC_NODE_MIN_DIST) {
+            nodes.add(ArcNode(centerX, centerY, now))
+            if (nodes.size > MAX_ARC_NODES) nodes.removeAt(0)
+        } else {
+            // 同一键连击：不增长折线，只把这个落点当作"刚刚按过"
+            last.x = centerX
+            last.y = centerY
+            last.at = now
+        }
+        batch.keyUnit = keyUnit
+        batch.tint = accentColor
+        batch.arcLastHitAt = now
+        batch.arcFadeStartAt = -1L
+        batch.expireAt = Long.MAX_VALUE
+        batch.lastMoveAt = now
+        recordHitPoint(centerX, centerY)
+        scheduleFrame()
+    }
+
+    /** 电弧保持 / 淡出推进：完全不经过星轨的轨迹链与龙头追点逻辑。 */
+    private fun advanceArc(batch: HitBatch, now: Long): Long {
+        if (batch.arcFadeStartAt >= 0) return NEXT_VSYNC
+        val fadeAt = batch.arcLastHitAt + (ARC_HOLD_MS / speedFactor).toLong()
+        if (now < fadeAt) return fadeAt
+        batch.arcFadeStartAt = fadeAt
+        batch.expireAt = fadeAt + (ARC_FADE_MS / speedFactor).toLong()
+        return NEXT_VSYNC
+    }
+
+    /**
      * 新建一条 trail 批次（一条龙 / 一条流星）。
      * 首段曲线 = 全局「上上次 → 上次 → 本次」三个落点，龙头从链头开始行进。
      */
@@ -421,8 +507,6 @@ class KeyEffectView @JvmOverloads constructor(
             chain = TrailChain().also { it.append(seg) }
             tint = accentColor
             expireAt = Long.MAX_VALUE   // trail 的移除时刻由淡出进度决定
-            idleMs = if (effective == KeyEffectStyle.ARC) ARC_IDLE_MS else TRAIL_IDLE_MS
-            fadeMs = if (effective == KeyEffectStyle.ARC) ARC_FADE_MS else TRAIL_FADE_MS
             // 首段计划：落键 + 起步延迟出发，TRAIL_TRAVEL_MS 走完
             segPlanStart.add(now + TRAIL_START_DELAY_MS)
             segPlanDur.add(TRAIL_TRAVEL_MS / speedFactor)
@@ -659,12 +743,12 @@ class KeyEffectView @JvmOverloads constructor(
                 }
             }
 
-            KeyEffectStyle.METEOR, KeyEffectStyle.DRAGON, KeyEffectStyle.ARC -> {
-                // 星轨 / 龙游 / 电弧：单个粒子代表头部，实际轨迹由各自的 draw* 绘制
+            KeyEffectStyle.METEOR, KeyEffectStyle.DRAGON -> {
+                // 星轨 / 龙游：单个粒子代表头部，实际轨迹由各自的 draw* 绘制
                 listOf(p(cx, cy, 0f, 0f, scale * 0.16f))
             }
 
-            KeyEffectStyle.OFF, KeyEffectStyle.RANDOM -> emptyList()
+            KeyEffectStyle.ARC, KeyEffectStyle.OFF, KeyEffectStyle.RANDOM -> emptyList()
         }
     }
 
@@ -685,7 +769,11 @@ class KeyEffectView @JvmOverloads constructor(
         while (iter.hasNext()) {
             val batch = iter.next()
             val chain = batch.chain
-            val next = if (chain == null) NEXT_VSYNC else advanceTrail(batch, chain, now)
+            val next = when {
+                batch.arcNodes != null -> advanceArc(batch, now)
+                chain != null -> advanceTrail(batch, chain, now)
+                else -> NEXT_VSYNC
+            }
             if (now >= batch.expireAt) iter.remove() else nextFrame = minOf(nextFrame, next)
         }
         val landedIter = landedBatches.iterator()
@@ -951,588 +1039,127 @@ class KeyEffectView @JvmOverloads constructor(
     }
 
     /**
-     * 电弧：一道沿按键轨迹弯折的锯齿闪电。
+     * 按当前光效颜色给黑白素材上色。
      *
-     * 轨迹本身复用星轨的 [TrailChain] —— 每次落键都会把新段接到链尾，
-     * 所以电弧天然可以跨多个按键弯折、由龙头（电弧头）逐段追赶。
-     * 与星轨不同的是这里不画平滑尾焰，而是沿链在两者之间插入垂直方向的
-     * 随机抖动点，连成锯齿折线，并叠一条分叉，观感是一道「劈啪」的电流。
+     * SRC_IN 只取素材 alpha、丢掉原图黑白像素，所以同一张素材既能跟着主题色变，
+     * 也能保留原图的透明边缘；alpha 已经并进滤镜，Paint 本身保持不透明避免双重淡出。
+     */
+    private fun drawTintedBitmap(
+        canvas: Canvas,
+        bitmap: Bitmap,
+        cx: Float,
+        cy: Float,
+        rotationDeg: Float,
+        halfWidth: Float,
+        halfHeight: Float,
+        color: Int,
+        alpha: Int,
+        flip: Boolean = false
+    ) {
+        if (alpha <= 0 || halfWidth <= 0f || halfHeight <= 0f) return
+        val argb = colorAlpha(color, alpha)
+        if (cachedBitmapFilterColor != argb) {
+            bitmapPaint.colorFilter = PorterDuffColorFilter(argb, PorterDuff.Mode.SRC_IN)
+            cachedBitmapFilterColor = argb
+        }
+        bitmapPaint.alpha = 255
+        bitmapSrcRect.set(0, 0, bitmap.width, bitmap.height)
+        bitmapDstRect.set(-halfWidth, -halfHeight, halfWidth, halfHeight)
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(rotationDeg)
+        if (flip) canvas.scale(-1f, 1f)
+        canvas.drawBitmap(bitmap, bitmapSrcRect, bitmapDstRect, bitmapPaint)
+        canvas.restore()
+    }
+
+    /**
+     * 电弧：最近最多四个按键中心连成折线，逐段贴 CC0 闪电位图并按当前光效颜色着色。
      *
-     * 抖动 seed 每 [ARC_JITTER_MS] 换一次，逐帧重画时锯齿会跳动，像真电弧；
-     * 淡出统一走 Paint 级 alpha，渐变各 stop 保持不透明（避免 premul 把暗段拉亮）。
+     * 不再复用星轨的 [TrailChain]：每次落键只刷新节点队列，停止按键后先保持一会儿，
+     * 再让整条折线与逐段拖尾一起淡出。闪电素材本身自带弯折，不需要在代码里画矢量锯齿。
      */
     private fun drawArc(canvas: Canvas, batch: HitBatch, now: Long) {
-        val chain = batch.chain ?: return
-        if (chain.length < MIN_TRAIL_LENGTH) return
-        val fade = trailFade(batch, now)
+        val bitmap = boltBitmap ?: return
+        val nodes = batch.arcNodes ?: return
+        if (nodes.size < 2) return
+
+        val fadeMs = (ARC_FADE_MS / speedFactor).toLong().coerceAtLeast(1L)
+        val fade = if (batch.arcFadeStartAt >= 0) {
+            (1f - (now - batch.arcFadeStartAt) / fadeMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
         if (fade <= 0f) return
 
-        val headDist = batch.headDist
-        // 拖尾长度：电弧比星轨长一些（5 个普通键宽），跨键弯折更明显
-        val tailDist = (headDist - batch.keyUnit * ARC_TAIL_KEY_WIDTHS).coerceAtLeast(0f)
-        val bodyLength = headDist - tailDist
-        if (bodyLength < 1f) return
-
-        val drawAlpha = (255f * fade).toInt().coerceIn(0, 255)
-        if (drawAlpha <= 0) return
         val color = batch.tint
-        val seed = now / ARC_JITTER_MS
-        val rnd = Random(seed)
-        val steps = (bodyLength / ARC_SEGMENT_PX).toInt().coerceIn(6, MAX_ARC_SEGMENTS)
-        val amplitude = max(2f, batch.keyUnit * ARC_JITTER_RATIO)
+        val segmentFadeMs = (ARC_SEGMENT_FADE_MS / speedFactor).toLong().coerceAtLeast(1L)
+        // OpenClipart 的闪电主干从左下到右上，先把素材主干旋到两键连线方向。
+        val assetAxisDeg = -50f
+        for (i in 0 until nodes.size - 1) {
+            val a = nodes[i]
+            val b = nodes[i + 1]
+            val dx = b.x - a.x
+            val dy = b.y - a.y
+            val len = hypot(dx, dy)
+            if (len < MIN_ARC_SEGMENT_PX) continue
 
-        // 沿轨迹链采样中心线，逐点施加垂直抖动，得到锯齿折线
-        val n = steps + 1
-        if (arcX.size < n) return
-        for (i in 0..steps) {
-            val d = tailDist + bodyLength * i / steps.toFloat()
-            chain.pointAt(d, scratchPoint)
-            val px = scratchPoint[0]
-            val py = scratchPoint[1]
-            // 首尾两端不抖（接在落点上），中段抖动最大
-            val envelope = sin(i / steps.toFloat() * PI_F)
-            val offset = (rnd.nextFloat() - 0.5f) * 2f * amplitude * envelope
-            chain.tangentAt(d, scratchTail)
-            // 法线方向 = 切线旋转 90°
-            arcX[i] = px - scratchTail[1] * offset
-            arcY[i] = py + scratchTail[0] * offset
-        }
+            val age = (now - b.at).coerceAtLeast(0L)
+            val ageFade = if (age < segmentFadeMs) 1f - age / segmentFadeMs.toFloat() else 0f
+            val alpha = (255f * fade * ageFade).toInt().coerceIn(0, 255)
+            if (alpha <= 0) continue
 
-        // 三层描边：外层柔光 → 主色 → 白色内芯，一次 Path 复用
-        arcPath.reset()
-        arcPath.moveTo(arcX[0], arcY[0])
-        for (i in 1..steps) arcPath.lineTo(arcX[i], arcY[i])
-        strokePaint.shader = null
-        strokePaint.style = Paint.Style.STROKE
-        strokePaint.strokeCap = Paint.Cap.ROUND
-        strokePaint.strokeJoin = Paint.Join.ROUND
-        paint.shader = null
-
-        // 主色宽度随键宽自适应
-        val mainWidth = max(2.5f, batch.keyUnit * ARC_WIDTH_RATIO)
-        // 外发光
-        strokePaint.strokeWidth = mainWidth * 2.8f
-        strokePaint.color = colorAlpha(color, (drawAlpha * 0.22f).toInt().coerceIn(0, 255))
-        canvas.drawPath(arcPath, strokePaint)
-        // 主色
-        strokePaint.strokeWidth = mainWidth
-        strokePaint.color = colorAlpha(color, drawAlpha)
-        canvas.drawPath(arcPath, strokePaint)
-        // 白色内芯（按主色透明度调制，随机换色时不会突兀发白）
-        strokePaint.strokeWidth = mainWidth * 0.4f
-        strokePaint.color = Color.argb(
-            modulatedAlpha(color, (drawAlpha * 0.9f).toInt().coerceIn(0, 255)),
-            255, 255, 255
-        )
-        canvas.drawPath(arcPath, strokePaint)
-
-        // 分叉：从锯齿中段某点岔出一小段，随 seed 变化时隐时现
-        if (steps >= 8 && rnd.nextFloat() < 0.75f) {
-            val forkAt = steps / 3 + rnd.nextInt(steps / 3)
-            val fx = arcX[forkAt]
-            val fy = arcY[forkAt]
-            chain.pointAt(tailDist + bodyLength * forkAt / steps.toFloat(), scratchTail)
-            chain.tangentAt(tailDist + bodyLength * forkAt / steps.toFloat(), scratchHead)
-            val dirX = -scratchHead[1]
-            val dirY = scratchHead[0]
-            val sign = if (rnd.nextBoolean()) 1f else -1f
-            val branchLen = bodyLength * ARC_BRANCH_RATIO
-            arcPath.reset()
-            arcPath.moveTo(fx, fy)
-            // 分叉走两折，末端偏回轨迹方向一点，像被"劈"出去的支流
-            arcPath.lineTo(
-                fx + dirX * branchLen * sign,
-                fy + dirY * branchLen * sign
+            val midX = (a.x + b.x) * 0.5f
+            val midY = (a.y + b.y) * 0.5f
+            val rotation = atan2(dy.toDouble(), dx.toDouble()).toFloat() * 180f / PI_F - assetAxisDeg
+            // 方形目标框的对角线约等于两落点间距，素材主干刚好横跨整段。
+            val half = max(ARC_MIN_HALF_PX, len * ARC_SPRITE_HALF_RATIO)
+            val flip = i % 2 == 1
+            // 外发光复用同一张素材放大，不再额外画矢量描边。
+            drawTintedBitmap(
+                canvas, bitmap, midX, midY, rotation, half * 1.28f, half * 1.28f, color,
+                (alpha * 0.24f).toInt().coerceIn(0, 255), flip
             )
-            arcPath.lineTo(
-                fx + dirX * branchLen * 1.6f * sign + (scratchHead[0]) * branchLen * 0.5f,
-                fy + dirY * branchLen * 1.6f * sign + (scratchHead[1]) * branchLen * 0.5f
+            drawTintedBitmap(
+                canvas, bitmap, midX, midY, rotation, half, half, color, alpha, flip
             )
-            strokePaint.strokeWidth = mainWidth * 0.55f
-            strokePaint.color = colorAlpha(color, (drawAlpha * 0.6f).toInt().coerceIn(0, 255))
-            canvas.drawPath(arcPath, strokePaint)
         }
-
-        // 电弧头：贴一张小的发光点，强调电流前沿
-        paint.style = Paint.Style.FILL
-        paint.color = colorAlpha(color, (drawAlpha * 0.35f).toInt().coerceIn(0, 255))
-        canvas.drawCircle(arcX[steps], arcY[steps], mainWidth * 1.6f, paint)
-        paint.color = Color.argb(
-            modulatedAlpha(color, drawAlpha), 255, 255, 255
-        )
-        canvas.drawCircle(arcX[steps], arcY[steps], mainWidth * 0.5f, paint)
     }
 
     /**
-     * 龙游：一条中国龙。
+     * 龙游：使用 OpenClipart CC0 龙剪影素材，沿星轨的头部推进/淡出节奏移动。
      *
-     * 特效存活期间全程只有这一条龙：每次按键把新轨迹段追加到链尾，
-     * 龙头沿链匀速追赶最新落点，龙身做蛇形起伏并带背鳍；
-     * 追到后原地等待新落点，等满仍无新键整条龙才淡出。
-     * 拖尾最多 4 个普通键宽，路径更长时龙尾不再无限拉长。
+     * 这里保留轨迹链只是为了决定「龙头在哪、朝哪游」；龙的造型、鳞片与龙头
+     * 全部来自黑白位图，运行时按当前光效颜色做 SRC_IN 滤镜，不再在代码里画矢量龙。
      */
     private fun drawDragonSwim(canvas: Canvas, batch: HitBatch, now: Long) {
-        val p = batch.particles.first()
+        val bitmap = dragonBitmap ?: return
         val chain = batch.chain ?: return
         if (chain.length < MIN_TRAIL_LENGTH) return
-
         val fade = trailFade(batch, now)
         if (fade <= 0f) return
 
-        val headDist = batch.headDist
-        // 拖尾长度上限：4 个普通键宽；不足 4 键宽的距离，整段路径都作为龙身
-        val tailDist = (headDist - batch.keyUnit * METEOR_TAIL_KEY_WIDTHS).coerceAtLeast(0f)
-        if (headDist - tailDist < 1f) return
+        chain.pointAt(batch.headDist, scratchHead)
+        chain.tangentAt(batch.headDist, scratchPoint)
+        val hx = scratchHead[0]
+        val hy = scratchHead[1]
+        val tx = scratchPoint[0]
+        val ty = scratchPoint[1]
 
-        drawDragon(canvas, chain, tailDist, headDist, p, batch.tint, fade)
-    }
-
-    /**
-     * 画龙：龙身沿曲线铺开，尾部收尖，龙头贴在行进方向上。
-     */
-    private fun drawDragon(
-        canvas: Canvas,
-        curve: TrailChain,
-        tailDist: Float,
-        headDist: Float,
-        p: Particle,
-        tint: Int,
-        fade: Float
-    ) {
-        // 淡出统一走 Paint 级 alpha（Skia 合成阶段一次相乘）：
-        // 渐变各 stop 的颜色保持固定不透明，避免把 fade 混进每个 stop 后，
-        // 低 alpha 段预乘插值放大误差、把暗色拉亮（临消失闪一下）的怪现象。
-        val drawAlpha = (255f * fade).toInt().coerceIn(0, 255)
-        paint.alpha = drawAlpha
-        strokePaint.alpha = drawAlpha
-        val bodyLength = headDist - tailDist
-        val steps = (bodyLength / DRAGON_SAMPLE_STEP_PX).toInt().coerceIn(10, MAX_DRAGON_SAMPLES - 1)
-        val maxWidth = (p.size * 0.5f).coerceAtLeast(3.5f)
-        val phase = (p.bornAt % 1000L) / 1000f * TWO_PI
-        // 由当前主色派生同色系的深/浅/鬃毛色，随机光效时整条龙跟着换色
-        val deepTone = shade(tint, 0.62f)
-        val lightTone = shade(tint, 1.18f, 0.72f)
-        val maneTone = shade(tint, 1.05f, 0.95f, 18f)
-
-        // 沿曲线等距采样中心线、法线与宽度（尾尖收拢，颈部最粗）
-        for (i in 0..steps) {
-            val u = i / steps.toFloat()
-            val dist = tailDist + bodyLength * u
-            curve.pointAt(dist, scratchPoint)
-            val px = scratchPoint[0]
-            val py = scratchPoint[1]
-            curve.tangentAt(dist, scratchPoint)
-            val tx = scratchPoint[0]
-            val ty = scratchPoint[1]
-            val nx = -ty
-            val ny = tx
-            // 蛇形起伏：两端为 0，中段摆动，龙身不是一根直管子
-            val wave = sin(u * TWO_PI * 1.6f + phase) * maxWidth * 0.34f * (4f * u * (1f - u))
-            // 体型：尾尖收细 → 中段最壮 → 颈部略收，避免整条像直管子
-            val profile = if (u < 0.5f) {
-                0.08f + 0.92f * sin(u / 0.5f * (PI_F / 2f))
-            } else {
-                val neck = (u - 0.5f) / 0.5f
-                1f - 0.36f * neck * neck * (3f - 2f * neck)
-            }
-            val width = maxWidth * profile
-            dragonX[i] = px + nx * wave
-            dragonY[i] = py + ny * wave
-            dragonNx[i] = nx
-            dragonNy[i] = ny
-            dragonW[i] = width
-        }
-
-        curve.pointAt(tailDist, scratchTail)
-        curve.pointAt(headDist, scratchHead)
-
-        paint.shader = null
-        paint.style = Paint.Style.FILL
-
-        // 主题色光晕：垫在龙身下面，保留原星轨的「流动」质感
-        dragonDetailPath.reset()
-        dragonDetailPath.moveTo(dragonX[0], dragonY[0])
-        for (i in 1..steps) dragonDetailPath.lineTo(dragonX[i], dragonY[i])
-        strokePaint.strokeCap = Paint.Cap.ROUND
-        strokePaint.strokeWidth = maxWidth * 2.6f
-        strokePaint.shader = LinearGradient(
-            scratchTail[0], scratchTail[1], scratchHead[0], scratchHead[1],
-            colorAlpha(tint, 0),
-            colorAlpha(tint, 56),
-            Shader.TileMode.CLAMP
+        // 素材头在上、尾在下：旋转后让「上方」指向游动方向，中心退到头部后方半个身长。
+        val destHeight = max(DRAGON_BITMAP_MIN_H, batch.keyUnit * DRAGON_BITMAP_KEY_HEIGHTS)
+        val destWidth = destHeight * bitmap.width.toFloat() / bitmap.height.toFloat()
+        val rotation = atan2(ty.toDouble(), tx.toDouble()).toFloat() * 180f / PI_F + 90f
+        val centerX = hx - tx * destHeight * 0.5f
+        val centerY = hy - ty * destHeight * 0.5f
+        val alpha = (255f * fade).toInt().coerceIn(0, 255)
+        drawTintedBitmap(
+            canvas, bitmap, centerX, centerY, rotation,
+            destWidth * 0.5f, destHeight * 0.5f, batch.tint, alpha
         )
-        canvas.drawPath(dragonDetailPath, strokePaint)
-        strokePaint.shader = null
-
-        // 龙身外轮廓：中心线两侧各偏移半个宽度，尾端收成尖
-        dragonBodyPath.reset()
-        dragonBodyPath.moveTo(
-            dragonX[0] + dragonNx[0] * dragonW[0] * 0.5f,
-            dragonY[0] + dragonNy[0] * dragonW[0] * 0.5f
-        )
-        for (i in 1..steps) {
-            dragonBodyPath.lineTo(
-                dragonX[i] + dragonNx[i] * dragonW[i] * 0.5f,
-                dragonY[i] + dragonNy[i] * dragonW[i] * 0.5f
-            )
-        }
-        for (i in steps downTo 0) {
-            dragonBodyPath.lineTo(
-                dragonX[i] - dragonNx[i] * dragonW[i] * 0.5f,
-                dragonY[i] - dragonNy[i] * dragonW[i] * 0.5f
-            )
-        }
-        dragonBodyPath.close()
-
-        val tailTx = -dragonNy[0]
-        val tailTy = dragonNx[0]
-
-        // 尾鳍：尾端向后展开的火焰状分叉，垫在龙身下面
-        paint.shader = null
-        paint.style = Paint.Style.FILL
-        paint.color = colorAlpha(maneTone, 205)
-        dragonDetailPath.reset()
-        val tailBackX = dragonX[0] - tailTx * maxWidth * 0.95f
-        val tailBackY = dragonY[0] - tailTy * maxWidth * 0.95f
-        dragonDetailPath.moveTo(
-            dragonX[0] + dragonNx[0] * dragonW[0] * 0.35f,
-            dragonY[0] + dragonNy[0] * dragonW[0] * 0.35f
-        )
-        dragonDetailPath.quadTo(
-            dragonX[0] - tailTx * maxWidth * 0.35f + dragonNx[0] * maxWidth * 0.62f,
-            dragonY[0] - tailTy * maxWidth * 0.35f + dragonNy[0] * maxWidth * 0.62f,
-            tailBackX, tailBackY
-        )
-        dragonDetailPath.quadTo(
-            dragonX[0] - tailTx * maxWidth * 0.35f - dragonNx[0] * maxWidth * 0.62f,
-            dragonY[0] - tailTy * maxWidth * 0.35f - dragonNy[0] * maxWidth * 0.62f,
-            dragonX[0] - dragonNx[0] * dragonW[0] * 0.35f,
-            dragonY[0] - dragonNy[0] * dragonW[0] * 0.35f
-        )
-        dragonDetailPath.close()
-        canvas.drawPath(dragonDetailPath, paint)
-
-        // 四肢：侧视只画近侧两条短爪，根部压在龙身下面
-        if (maxWidth > 6f) {
-            strokePaint.shader = null
-            strokePaint.strokeCap = Paint.Cap.ROUND
-            for (u in floatArrayOf(0.34f, 0.62f)) {
-                val i = (steps * u).toInt().coerceIn(1, steps - 1)
-                val nx = dragonNx[i]
-                val ny = dragonNy[i]
-                val tx = -ny
-                val ty = nx
-                val w = dragonW[i]
-                val rootX = dragonX[i] + nx * w * 0.25f
-                val rootY = dragonY[i] + ny * w * 0.25f
-                val outX = nx * 0.86f - tx * 0.5f
-                val outY = ny * 0.86f - ty * 0.5f
-                val len = w * 1.15f
-                val elbowX = rootX + outX * len * 0.62f
-                val elbowY = rootY + outY * len * 0.62f
-                val clawX = elbowX + outX * len * 0.55f - tx * len * 0.18f
-                val clawY = elbowY + outY * len * 0.55f - ty * len * 0.18f
-                strokePaint.strokeWidth = max(1.4f, w * 0.32f)
-                strokePaint.color = colorAlpha(deepTone, 235)
-                dragonDetailPath.reset()
-                dragonDetailPath.moveTo(rootX, rootY)
-                dragonDetailPath.lineTo(elbowX, elbowY)
-                dragonDetailPath.lineTo(clawX, clawY)
-                canvas.drawPath(dragonDetailPath, strokePaint)
-                // 三爪
-                strokePaint.strokeWidth = max(1f, w * 0.12f)
-                strokePaint.color = colorAlpha(lightTone, 220)
-                val clawLen = max(2.2f, w * 0.42f)
-                dragonDetailPath.reset()
-                for (k in -1..1) {
-                    val spreadX = outX + tx * 0.55f * k
-                    val spreadY = outY + ty * 0.55f * k
-                    dragonDetailPath.moveTo(clawX, clawY)
-                    dragonDetailPath.lineTo(clawX + spreadX * clawLen, clawY + spreadY * clawLen)
-                }
-                canvas.drawPath(dragonDetailPath, strokePaint)
-            }
-        }
-
-        // 龙身填充：尾部透明 → 主色 → 亮色，越靠头越亮
-        paint.shader = LinearGradient(
-            scratchTail[0], scratchTail[1], scratchHead[0], scratchHead[1],
-            intArrayOf(
-                colorAlpha(deepTone, 0),
-                colorAlpha(tint, 255),
-                colorAlpha(lightTone, 255)
-            ),
-            floatArrayOf(0f, 0.72f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawPath(dragonBodyPath, paint)
-        paint.shader = null
-
-        // 以下细节都裁剪在龙身轮廓内，避免鳞片、腹纹溢出
-        canvas.save()
-        canvas.clipPath(dragonBodyPath)
-
-        // 腹甲：靠腹侧的一排短横带
-        strokePaint.shader = null
-        strokePaint.strokeCap = Paint.Cap.ROUND
-        strokePaint.strokeWidth = max(1f, maxWidth * 0.075f)
-        strokePaint.color = colorAlpha(lightTone, 150)
-        val plateStep = max(3, steps / 18)
-        var pi = plateStep
-        while (pi < steps) {
-            val nx = dragonNx[pi]
-            val ny = dragonNy[pi]
-            val w = dragonW[pi]
-            dragonDetailPath.reset()
-            dragonDetailPath.moveTo(dragonX[pi] + nx * w * 0.02f, dragonY[pi] + ny * w * 0.02f)
-            dragonDetailPath.lineTo(dragonX[pi] + nx * w * 0.4f, dragonY[pi] + ny * w * 0.4f)
-            canvas.drawPath(dragonDetailPath, strokePaint)
-            pi += plateStep
-        }
-
-        // 鳞片：两排交错半圆，沿龙身铺开
-        strokePaint.strokeWidth = max(1f, maxWidth * 0.05f)
-        val scaleStep = max(2, steps / 14)
-        for (row in 0..1) {
-            var si = 1 + row * scaleStep / 2
-            while (si < steps - 1) {
-                val nx = dragonNx[si]
-                val ny = dragonNy[si]
-                val tx = -ny
-                val ty = nx
-                val w = dragonW[si]
-                val offset = if (row == 0) -w * 0.18f else w * 0.18f
-                val cx = dragonX[si] + nx * offset
-                val cy = dragonY[si] + ny * offset
-                val r = max(1.2f, w * 0.2f)
-                dragonDetailPath.reset()
-                dragonDetailPath.moveTo(cx - tx * r, cy - ty * r)
-                dragonDetailPath.quadTo(
-                    cx + nx * r * 0.85f, cy + ny * r * 0.85f,
-                    cx + tx * r, cy + ty * r
-                )
-                strokePaint.color = colorAlpha(lightTone, 85)
-                canvas.drawPath(dragonDetailPath, strokePaint)
-                si += scaleStep
-            }
-        }
-        canvas.restore()
-
-        // 背鳍：回到独立小三角，沿背侧一簇簇排列；不连成整片，转弯时不会糊成一大块
-        paint.style = Paint.Style.FILL
-        paint.color = colorAlpha(maneTone, 217)
-        dragonDetailPath.reset()
-        var ci = (steps * 0.16f).toInt().coerceAtLeast(1)
-        val spikeStep = max(2, steps / 8)
-        while (ci < steps - 1) {
-            val w = dragonW[ci]
-            val nx = dragonNx[ci]
-            val ny = dragonNy[ci]
-            val tx = -ny
-            val ty = nx
-            val base = w * 0.5f
-            val height = w * (0.75f + 0.45f * sin(ci * 1.7f + phase))
-            dragonDetailPath.moveTo(
-                dragonX[ci] - nx * base - tx * w * 0.35f,
-                dragonY[ci] - ny * base - ty * w * 0.35f
-            )
-            dragonDetailPath.lineTo(
-                dragonX[ci] - nx * (base + height),
-                dragonY[ci] - ny * (base + height)
-            )
-            dragonDetailPath.lineTo(
-                dragonX[ci] - nx * base + tx * w * 0.35f,
-                dragonY[ci] - ny * base + ty * w * 0.35f
-            )
-            dragonDetailPath.close()
-            ci += spikeStep
-        }
-        canvas.drawPath(dragonDetailPath, paint)
-
-        // 龙头（鬃毛、角、须、眼）
-        curve.tangentAt(headDist, scratchPoint)
-        drawDragonHead(
-            canvas,
-            scratchHead[0], scratchHead[1],
-            scratchPoint[0], scratchPoint[1],
-            max(9f, p.size * 0.62f),
-            tint
-        )
-
-        // 复位 Paint alpha，避免残留到同帧后续的落字或其它批次绘制
-        paint.alpha = 255
-        strokePaint.alpha = 255
-    }
-
-    /**
-     * 龙头：宽额、隆鼻、分叉鹿角、张口露獠牙，按前进方向旋转。
-     *
-     * 造型参考国画龙头的经典结构（「角似鹿、头似牛、吻似鳄、眼似虎」）：
-     * 1) 角是分叉的鹿角，不是两根光滑长须 —— 这是与虾头拉开距离的关键；
-     * 2) 鼻梁由三段圆弧鼓起并带鼻孔，吻部宽厚而不是细尖的管状；
-     * 3) 上颌伸出獠牙、下颌独立成块，嘴微张；
-     * 4) 粗眉压住虎眼，尖耳与鬃毛在角根后方。
-     *
-     * 局部坐标以头中心为原点，+x 为前进方向，y 向下，单位长度乘以 [s]。
-     */
-    private fun drawDragonHead(
-        canvas: Canvas,
-        x: Float,
-        y: Float,
-        tx: Float,
-        ty: Float,
-        s: Float,
-        tint: Int
-    ) {
-        canvas.save()
-        canvas.translate(x, y)
-        canvas.rotate(atan2(ty, tx) * 180f / PI_F)
-
-        val deepTone = shade(tint, 0.62f)
-        val lightTone = shade(tint, 1.18f, 0.72f)
-        val maneTone = shade(tint, 1.05f, 0.95f, 18f)
-        val mouthTone = shade(tint, 0.34f, 1.1f)
-
-        paint.shader = null
-        paint.style = Paint.Style.FILL
-
-        // 1. 鬃毛：角根与头后向后飘的火焰簇，先画以垫底
-        dragonDetailPath.reset()
-        dragonDetailPath.moveTo(-0.55f * s, -0.52f * s)
-        dragonDetailPath.quadTo(-1.30f * s, -0.72f * s, -1.00f * s, -0.10f * s)
-        dragonDetailPath.quadTo(-1.65f * s, 0.06f * s, -0.88f * s, 0.22f * s)
-        dragonDetailPath.quadTo(-1.42f * s, 0.62f * s, -0.52f * s, 0.58f * s)
-        dragonDetailPath.close()
-        paint.color = colorAlpha(maneTone, 200)
-        canvas.drawPath(dragonDetailPath, paint)
-
-        // 2. 鹿角：两支主干各带分叉，像树枝而不像虾的长触须
-        strokePaint.shader = null
-        strokePaint.strokeCap = Paint.Cap.ROUND
-        strokePaint.strokeWidth = s * 0.16f
-        strokePaint.color = colorAlpha(deepTone, 255)
-        dragonDetailPath.reset()
-        // 上角：主干后掠 + 两处分叉
-        dragonDetailPath.moveTo(0.10f * s, -0.62f * s)
-        dragonDetailPath.quadTo(-0.28f * s, -1.02f * s, -0.92f * s, -1.16f * s)
-        dragonDetailPath.moveTo(-0.28f * s, -0.93f * s)
-        dragonDetailPath.lineTo(-0.16f * s, -1.38f * s)
-        dragonDetailPath.moveTo(-0.62f * s, -1.08f * s)
-        dragonDetailPath.lineTo(-0.58f * s, -1.46f * s)
-        // 下角：靠后的一支 + 一处回勾分叉
-        dragonDetailPath.moveTo(-0.18f * s, -0.58f * s)
-        dragonDetailPath.quadTo(-0.62f * s, -0.84f * s, -1.18f * s, -0.84f * s)
-        dragonDetailPath.moveTo(-0.70f * s, -0.86f * s)
-        dragonDetailPath.lineTo(-0.84f * s, -1.20f * s)
-        canvas.drawPath(dragonDetailPath, strokePaint)
-
-        // 3. 尖耳：角根后方的牛耳
-        dragonDetailPath.reset()
-        dragonDetailPath.moveTo(-0.30f * s, -0.48f * s)
-        dragonDetailPath.quadTo(-0.72f * s, -0.72f * s, -0.88f * s, -0.44f * s)
-        dragonDetailPath.quadTo(-0.62f * s, -0.34f * s, -0.30f * s, -0.48f * s)
-        paint.color = colorAlpha(shade(tint, 0.82f), 255)
-        canvas.drawPath(dragonDetailPath, paint)
-
-        // 4. 口腔暗部与下颌：上下颌分开，嘴微张
-        dragonDetailPath.reset()
-        dragonDetailPath.moveTo(0.30f * s, 0.06f * s)
-        dragonDetailPath.quadTo(0.82f * s, 0.04f * s, 1.22f * s, 0.20f * s)
-        dragonDetailPath.quadTo(0.72f * s, 0.42f * s, 0.10f * s, 0.38f * s)
-        dragonDetailPath.close()
-        paint.color = colorAlpha(mouthTone, 255)
-        canvas.drawPath(dragonDetailPath, paint)
-
-        dragonDetailPath.reset()
-        dragonDetailPath.moveTo(-0.42f * s, 0.36f * s)
-        dragonDetailPath.quadTo(0.20f * s, 0.74f * s, 0.92f * s, 0.46f * s)
-        dragonDetailPath.quadTo(1.20f * s, 0.36f * s, 1.26f * s, 0.26f * s)
-        dragonDetailPath.quadTo(0.66f * s, 0.34f * s, 0.16f * s, 0.18f * s)
-        dragonDetailPath.quadTo(-0.20f * s, 0.16f * s, -0.42f * s, 0.36f * s)
-        dragonDetailPath.close()
-        paint.color = colorAlpha(shade(tint, 0.80f), 255)
-        canvas.drawPath(dragonDetailPath, paint)
-
-        // 5. 头骨：宽额 + 三段圆弧鼓起的牛鼻梁 + 厚上唇，不再收成细尖吻
-        dragonDetailPath.reset()
-        dragonDetailPath.moveTo(-0.72f * s, -0.40f * s)
-        dragonDetailPath.cubicTo(-0.50f * s, -0.88f * s, 0.26f * s, -0.92f * s, 0.68f * s, -0.62f * s)
-        dragonDetailPath.quadTo(0.94f * s, -0.58f * s, 1.02f * s, -0.38f * s)
-        dragonDetailPath.quadTo(1.20f * s, -0.30f * s, 1.24f * s, -0.12f * s)
-        dragonDetailPath.quadTo(1.26f * s, 0.02f * s, 1.12f * s, 0.04f * s)
-        dragonDetailPath.lineTo(0.62f * s, 0.04f * s)
-        dragonDetailPath.quadTo(0.20f * s, 0.20f * s, -0.20f * s, 0.16f * s)
-        dragonDetailPath.quadTo(-0.62f * s, 0.06f * s, -0.72f * s, -0.40f * s)
-        dragonDetailPath.close()
-        paint.color = colorAlpha(tint, 255)
-        canvas.drawPath(dragonDetailPath, paint)
-
-        // 6. 鼻孔：牛鼻的两处深色孔，明确区别于虾的尖额剑
-        paint.color = colorAlpha(deepTone, 235)
-        canvas.drawCircle(0.92f * s, -0.30f * s, 0.065f * s, paint)
-        canvas.drawCircle(1.13f * s, -0.18f * s, 0.05f * s, paint)
-
-        // 7. 獠牙：上颌前端两颗下探的尖牙
-        dragonDetailPath.reset()
-        dragonDetailPath.moveTo(1.02f * s, 0.02f * s)
-        dragonDetailPath.lineTo(1.10f * s, 0.30f * s)
-        dragonDetailPath.lineTo(0.94f * s, 0.06f * s)
-        dragonDetailPath.close()
-        dragonDetailPath.moveTo(0.66f * s, 0.04f * s)
-        dragonDetailPath.lineTo(0.72f * s, 0.24f * s)
-        dragonDetailPath.lineTo(0.58f * s, 0.06f * s)
-        dragonDetailPath.close()
-        paint.color = colorAlpha(Color.WHITE, 245)
-        canvas.drawPath(dragonDetailPath, paint)
-
-        // 8. 粗眉与虎眼：眉压眼，瞳孔旁留一点高光
-        strokePaint.strokeWidth = s * 0.11f
-        strokePaint.color = colorAlpha(deepTone, 255)
-        dragonDetailPath.reset()
-        dragonDetailPath.moveTo(0.14f * s, -0.50f * s)
-        dragonDetailPath.quadTo(0.42f * s, -0.66f * s, 0.66f * s, -0.46f * s)
-        canvas.drawPath(dragonDetailPath, strokePaint)
-
-        paint.style = Paint.Style.FILL
-        paint.color = colorAlpha(Color.WHITE, 255)
-        canvas.drawCircle(0.42f * s, -0.32f * s, 0.15f * s, paint)
-        paint.color = colorAlpha(shade(tint, 0.22f), 255)
-        canvas.drawCircle(0.47f * s, -0.32f * s, 0.07f * s, paint)
-        paint.color = colorAlpha(Color.WHITE, 255)
-        canvas.drawCircle(0.44f * s, -0.36f * s, 0.025f * s, paint)
-
-        // 9. 龙须：从鼻孔旁生出向后飘，上须绕开眼睛走角下方
-        strokePaint.strokeWidth = s * 0.055f
-        strokePaint.color = colorAlpha(lightTone, 235)
-        dragonDetailPath.reset()
-        dragonDetailPath.moveTo(1.10f * s, -0.24f * s)
-        dragonDetailPath.quadTo(0.60f * s, -0.72f * s, -0.52f * s, -0.66f * s)
-        dragonDetailPath.moveTo(1.08f * s, 0.10f * s)
-        dragonDetailPath.quadTo(0.30f * s, 0.52f * s, -0.66f * s, 0.56f * s)
-        canvas.drawPath(dragonDetailPath, strokePaint)
-
-        canvas.restore()
     }
 
     private fun Float.toDegrees(): Float = (this * 180f / PI_F)
-
-    private val scratchHsv = FloatArray(3)
-
-    /**
-     * 由主色派生同色系变体：默认金色龙身，随机主色时自动变成该色系的龙。
-     *
-     * @param valueScale 明度倍率（小于 1 更深，大于 1 更亮）
-     * @param satScale 饱和度倍率
-     * @param hueShift 色相偏移（度）
-     */
-    private fun shade(base: Int, valueScale: Float, satScale: Float = 1f, hueShift: Float = 0f): Int {
-        val hsv = scratchHsv
-        Color.colorToHSV(base, hsv)
-        hsv[0] = (hsv[0] + hueShift + 360f) % 360f
-        hsv[1] = (hsv[1] * satScale).coerceIn(0f, 1f)
-        hsv[2] = (hsv[2] * valueScale).coerceIn(0f, 1f)
-        return Color.HSVToColor(hsv)
-    }
 
     private enum class CharCategory { None, Han, Alpha, Symbol }
 
@@ -1617,22 +1244,17 @@ class KeyEffectView @JvmOverloads constructor(
         private const val TRAIL_IDLE_MS = 500L
         /** trail 淡出时长 */
         private const val TRAIL_FADE_MS = 450L
-        /** 电弧：抵达终点后停留更久（普通 trail 500ms → 电弧 1200ms） */
-        private const val ARC_IDLE_MS = 1200L
-        /** 电弧：淡出也更慢（普通 450ms → 电弧 700ms） */
-        private const val ARC_FADE_MS = 700L
-        /** 电弧拖尾长度上限（普通键宽倍数），比星轨的 4 略长以便跨键弯折 */
-        private const val ARC_TAIL_KEY_WIDTHS = 5f
-        /** 电弧锯齿抖动 seed 的换挡间隔（毫秒），越小跳得越急 */
-        private const val ARC_JITTER_MS = 55L
-        /** 锯齿点间距（像素）与抖动幅度（相对键宽） */
-        private const val ARC_SEGMENT_PX = 14f
-        private const val ARC_JITTER_RATIO = 0.16f
-        /** 电弧主线宽（相对键宽）与分叉长度（相对弧长） */
-        private const val ARC_WIDTH_RATIO = 0.09f
-        private const val ARC_BRANCH_RATIO = 0.12f
-        /** 电弧折线采样点上限 */
-        private const val MAX_ARC_SEGMENTS = 48
+        /** 电弧：停止落键后保持一会儿，再让整条折线与逐段拖尾淡出 */
+        private const val ARC_HOLD_MS = 900L
+        private const val ARC_FADE_MS = 900L
+        private const val ARC_SEGMENT_FADE_MS = 700L
+        /** 电弧折线最多连接最近四个按键；极近的重复按键视为同一点 */
+        private const val MAX_ARC_NODES = 4
+        private const val ARC_NODE_MIN_DIST = 8f
+        private const val MIN_ARC_SEGMENT_PX = 4f
+        /** 闪电位图目标尺寸：方形半宽按两键距离换算，保证主干横跨整段 */
+        private const val ARC_MIN_HALF_PX = 18f
+        private const val ARC_SPRITE_HALF_RATIO = 0.78f
         /** 拖尾长度上限（普通键宽的倍数）：超过这个距离的跳跃，拖尾也不会再拉长 */
         private const val METEOR_TAIL_KEY_WIDTHS = 4f
         private const val MAX_TRAIL_SEGMENTS = 32
@@ -1640,11 +1262,9 @@ class KeyEffectView @JvmOverloads constructor(
         private const val METEOR_CURVE_SAMPLES = 40
         /** 控制点相对段长的比例，0.35 左右拐角圆弧自然且不会甩出去 */
         private const val CURVE_CONTROL_RATIO = 0.35f
-        /** 龙身离散步长（像素）：步长越小越顺滑 */
-        private const val DRAGON_SAMPLE_STEP_PX = 5f
-        /** 龙身采样点上限，与采样缓冲等长 */
-        private const val MAX_DRAGON_SAMPLES = 96
-        private const val TWO_PI = 6.2831855f
+        /** 龙素材尺寸：至少 96dp 高，常规按 4.4 个键宽放大 */
+        private const val DRAGON_BITMAP_MIN_H = 96f
+        private const val DRAGON_BITMAP_KEY_HEIGHTS = 4.4f
 
         private const val LANDED_LIFE_MS = 1200L
         private const val MAX_LANDED_BATCHES = 4

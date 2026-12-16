@@ -76,7 +76,7 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
             group.addPreference(ui.createUi(context).apply { isEnabled = ui.isEnabled() })
         }
 
-        fun addCategory(@StringRes title: Int, vararg preferences: ManagedPreference<*>) {
+        fun addCategory(@StringRes title: Int, vararg preferences: ManagedPreference<*>): PreferenceCategory {
             val category = PreferenceCategory(context).apply {
                 setTitle(title)
                 isIconSpaceReserved = false
@@ -86,6 +86,7 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
             preferences.forEach { preference ->
                 remaining.remove(preference.key)?.let { addRow(category, it) }
             }
+            return category
         }
 
         fun addUiCategory(@StringRes title: Int, uiList: List<ManagedPreferenceUi<*>>, keys: List<String>) {
@@ -108,11 +109,23 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
                 keyJellyEnabled, keyJellyScale, keyJellyDuration,
                 keyJellyTilt, keyJellyBgSquash,
             )
-            addCategory(
+            val typingEffects = addCategory(
                 R.string.theme_style_typing_effects,
                 keyEffectEnabled, keyEffectStyle, keyEffectSpeed, keyEffectDensity,
-                keyEffectCustomColorEnabled, keyEffectCustomColor,
+                keyEffectCustomColorEnabled,
             )
+            // 「光效颜色」不能用 EditTextPreference：DialogPreference 会先弹原生文本输入框，
+            // 再执行下面的点击监听打开调色板，用户就会看到两个窗口。这里换成普通 Preference，
+            // 色值输入框已合并进调色板底部，点击只打开一个对话框。
+            remaining.remove(prefs.keyEffectCustomColor.key)?.let { colorUi ->
+                typingEffects.addPreference(Preference(context).apply {
+                    key = colorUi.key
+                    setTitle(R.string.key_effect_custom_color)
+                    isIconSpaceReserved = false
+                    isSingleLineTitle = false
+                    isEnabled = colorUi.isEnabled()
+                })
+            }
             addCategory(
                 R.string.theme_style_landed_effects,
                 landedEffectEnabled, landedEffectDirection, landedEffectSize, landedEffectSpeed,
