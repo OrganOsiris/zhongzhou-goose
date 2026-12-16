@@ -457,7 +457,40 @@ void Engine::clearSession() {
     }
     tabs_.clear();
 }
-Snapshot Engine::begin(int64_t generation, const std::string& program, bool noLearning) {
+void Engine::bindSession(bool noLearning, bool reuse, bool resetAscii) {
+    active_ = false;
+    if (noLearning) sessionNoLearning_ = true;
+    if (reuse) {
+        Trace reuseTrace("rime.direct.reuse_session");
+        clearSession(); ++sessionsReused_;
+    } else {
+        if (session_) { clearSession(); api_->destroy_session(session_); }
+        session_ = 0;
+        if (!schemas().empty()) {
+            Trace createTrace("rime.direct.create_session");
+            session_ = api_->create_session();
+            if (session_) ++sessionsCreated_;
+        }
+    }
+    if (!session_) return;
+    // A normal editor may have its own private_mode switch or schema reset.
+    // The host forces it only on a dedicated sensitive session.
+    if (noLearning) api_->set_option(session_, "private_mode", true);
+    api_->set_option(session_, "_no_learning", noLearning);
+    sessionNoLearning_ = noLearning;
+    api_->set_property(session_, "client_app", sessionProgram_.c_str());
+    applyInputTypePreference();
+    if (resetAscii && api_->get_option(session_, "ascii_mode")) {
+        // Sensitive sessions keep their reset session-local; never persist their options.
+        if (noLearning) api_->set_option(session_, "ascii_mode", false);
+        else setOption("ascii_mode", false);
+    }
+    primeUserOptionCache();
+    active_ = true;
+    flushNotifiedSaveOptions();
+}
+Snapshot Engine::begin(int64_t generation, const std::string& program, bool noLearning,
+                       bool reuseAcrossApps, bool resetAscii) {
     Trace trace("rime.direct.bind");
     owner();
     timing_.fill(0);
@@ -472,27 +505,9 @@ Snapshot Engine::begin(int64_t generation, const std::string& program, bool noLe
         // Lua components can retain private context beyond clear_composition.
         // Do not carry that runtime across sensitive fields in either direction.
         const bool reuse = session_ && !noLearning && !sessionNoLearning_ &&
-            !program.empty() && program == sessionProgram_ && api_->find_session(session_);
-        if (reuse) {
-            Trace reuseTrace("rime.direct.reuse_session");
-            clearSession(); ++sessionsReused_;
-        } else {
-            if (session_) { clearSession(); api_->destroy_session(session_); }
-            session_ = 0;
-            if (!schemas().empty()) {
-                Trace createTrace("rime.direct.create_session");
-                session_ = api_->create_session();
-                if (session_) ++sessionsCreated_;
-            }
-        }
-        if (session_) {
-            sessionProgram_ = program;
-            sessionNoLearning_ = noLearning;
-            api_->set_option(session_, "_no_learning", noLearning);
-            api_->set_property(session_, "client_app", program.c_str());
-            applyInputTypePreference();
-            active_ = true;
-        }
+            (sameEditorProgram || reuseAcrossApps) && api_->find_session(session_);
+        sessionProgram_ = program;
+        bindSession(noLearning, reuse, resetAscii);
       } }
     return snapshot(generation);
 }

@@ -68,6 +68,23 @@ class InputMethodConfigFragment : FcitxPreferenceFragment() {
             isIconSpaceReserved = false
             isSingleLineTitle = false
         }
+        val keyboard = AppPrefs.getInstance().keyboard
+        screen.addPreference(MySwitchPreference(requireContext()).apply {
+            key = keyboard.useSingleRimeSession.key
+            setTitle(R.string.use_single_rime_session)
+            setSummary(R.string.use_single_rime_session_summary)
+            setDefaultValue(keyboard.useSingleRimeSession.defaultValue)
+            isIconSpaceReserved = false
+            isSingleLineTitle = false
+        })
+        screen.addPreference(MySwitchPreference(requireContext()).apply {
+            key = keyboard.startInChineseMode.key
+            setTitle(R.string.start_in_chinese_mode)
+            setSummary(R.string.start_in_chinese_mode_summary)
+            setDefaultValue(keyboard.startInChineseMode.defaultValue)
+            isIconSpaceReserved = false
+            isSingleLineTitle = false
+        })
         screen.addPreference(switch)
     }
 

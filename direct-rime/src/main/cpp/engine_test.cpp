@@ -1076,6 +1076,106 @@ void testSessionReuseAndEditorIsolation() {
     CHECK(engine.begin(12, "editor.two").gate == Ready && f.created == 9);
     engine.stop();
 }
+void testCrossApplicationSessionReuse() {
+    f = {}; auto a = api(); Engine engine(&a); engine.start("shared", "user");
+    auto initial = engine.begin(1, "editor.one", false, true);
+    CHECK(initial.gate == Ready && f.created == 1);
+    initial = engine.action(1, initial.revision, 6, 0, "");
+    CHECK(initial.ascii);
+    engine.key(1, 'n', 0, false);
+    f.commit = "must not cross editors";
+    // Opted-in ordinary editors share configuration state, never unfinished input.
+    auto rebound = engine.begin(2, "editor.two", false, true);
+    CHECK(f.created == 1 && f.destroyed == 0 && f.clientApp == "editor.two");
+    CHECK(rebound.ascii && rebound.preedit.empty() && rebound.candidates.empty() &&
+          rebound.tabs.empty() && rebound.commit.empty());
+    CHECK(f.freedCommit == 1 && f.clearedTabs == 1);
+    CHECK(engine.sessionStats() == std::vector<int64_t>({1, 1, 0}));
+    // Single-session mode is intentionally not keyed by the editor package identity.
+    CHECK(engine.begin(3, "", false, true).gate == Ready && f.created == 1 && f.clientApp.empty());
+    // A dead native handle is still recreated rather than trusted.
+    f.exists = false;
+    // The fake has one global exists bit, so the replacement created in this call still
+    // looks dead until the next begin; the counters are what prove the old handle was dropped.
+    engine.begin(4, "editor.three", false, true);
+    CHECK(f.created == 2 && f.destroyed == 1);
+    f.exists = true;
+    CHECK(engine.begin(5, "editor.three", false, true).gate == Ready && f.created == 2);
+    // Sensitive boundaries reconstruct the native runtime in both directions.
+    CHECK(engine.begin(6, "editor.one", true, true).gate == Ready && f.created == 3 && f.noLearning);
+    CHECK(engine.begin(7, "editor.two", false, true).gate == Ready && f.created == 4 && !f.noLearning);
+    engine.stop();
+}
+void testStartInChineseResetsRestoredAscii() {
+    f = {}; f.saveOptions = {"ascii_mode"};
+    auto a = api(); Engine engine(&a); engine.start("shared", "user");
+    auto value = engine.begin(1, "editor.one");
+    CHECK(!value.ascii);
+    value = engine.action(1, value.revision, 8, 1, "ascii_mode");
+    CHECK(value.ascii && f.savedOptions["var/option/ascii_mode"]);
+    // Without the preference a fresh session keeps Rime's restored ascii option.
+    value = engine.begin(2, "editor.two");
+    CHECK(value.ascii);
+    // Opt-in start-in-Chinese clears both a reused session and a restored option.
+    value = engine.begin(3, "editor.two", false, true, true);
+    CHECK(!value.ascii && !f.savedOptions["var/option/ascii_mode"]);
+    CHECK(f.created == 2 && f.destroyed == 1);
+    value = engine.action(3, value.revision, 6, 0, "");
+    CHECK(value.ascii);
+    value = engine.begin(4, "editor.three", false, false, true);
+    CHECK(!value.ascii && !f.savedOptions["var/option/ascii_mode"]);
+    CHECK(f.userConfigWrites == 4);
+    // A sensitive session resets only its runtime state and never writes user.yaml.
+    value = engine.action(4, value.revision, 6, 0, "");
+    CHECK(value.ascii && f.savedOptions["var/option/ascii_mode"]);
+    CHECK(f.userConfigWrites == 5);
+    value = engine.begin(5, "password", true, false, true);
+    CHECK(!value.ascii && f.savedOptions["var/option/ascii_mode"] && f.userConfigWrites == 5);
+    engine.stop();
+}
+void testSchemaPrivacySurvivesOrdinaryEditors() {
+    f = {}; f.schemaPrivateByDefault = true; f.saveOptions = {"private_mode"};
+    auto a = api(); Engine engine(&a); engine.start("shared", "user");
+    auto value = engine.begin(1, "ordinary", false, true);
+    CHECK(value.gate == Ready && f.privateMode);
+    engine.end(1);
+    value = engine.begin(2, "ordinary", false, true);
+    CHECK(f.created == 1 && f.privateMode && f.userConfigWrites == 0);
+    value = engine.action(2, value.revision, 8, 0, "private_mode");
+    CHECK(!f.privateMode && f.savedOptions.count("var/option/private_mode") == 1);
+    CHECK(!f.savedOptions.at("var/option/private_mode") && f.userConfigWrites == 1);
+    f.schemaPrivateByDefault = false;
+    engine.begin(3, "password", true);
+    CHECK(f.privateMode && f.userConfigWrites == 1);
+    engine.begin(4, "ordinary", false);
+    CHECK(!f.privateMode && f.userConfigWrites == 1);
+    engine.stop();
+}
+void testLearningPolicyChangesReplaceNativeSession() {
+    f = {}; auto a = api(); Engine engine(&a); engine.start("shared", "user");
+    auto value = engine.begin(1, "editor.one", false, true);
+    CHECK(value.gate == Ready && f.created == 1);
+    // Mask changes keep the editor generation, but replace native history and plugin state.
+    value = engine.action(1, value.revision, 18, 1, "");
+    CHECK(value.gate == Ready && f.noLearning && f.privateMode && f.created == 2 && f.destroyed == 1);
+    value = engine.action(1, value.revision, 8, 0, "private_mode");
+    CHECK(f.privateMode); // A schema menu cannot override the editor's privacy policy.
+    a.select_schema = [](RimeSessionId, const char*) -> Bool { f.privateMode = f.noLearning = false; return true; };
+    value = engine.action(1, value.revision, 3, 0, "another-schema");
+    CHECK(f.noLearning && f.privateMode);
+    value = engine.key(1, 'x', 0, false);
+    CHECK(!value.preedit.empty());
+    value = engine.action(1, value.revision, 18, 0, "");
+    CHECK(value.gate == Ready && !f.noLearning && !f.privateMode && value.preedit.empty());
+    CHECK(f.created == 3 && f.destroyed == 2 && f.clientApp == "editor.one");
+    // The replacement can be reused as an ordinary runtime, including across applications.
+    CHECK(engine.begin(2, "editor.one", false, true).gate == Ready);
+    CHECK(f.created == 3 && f.destroyed == 2);
+    CHECK(engine.begin(3, "editor.two", false, true).gate == Ready);
+    CHECK(f.created == 3 && f.destroyed == 2);
+    CHECK(engine.sessionStats() == std::vector<int64_t>({3, 2, 0}));
+    engine.stop();
+}
 void testGeneratedConfigInvalidation() {
     namespace fs = std::filesystem;
     const TemporaryDirectory temporary;
@@ -1435,6 +1535,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc != 1) { std::cerr << "usage: engine-test [--statistics|--stroke]\n"; return 2; }
+        testSchemaPrivacySurvivesOrdinaryEditors(); testStartInChineseResetsRestoredAscii();
         testStrokeContract();
         testInputContract(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSessionReuseAndEditorIsolation(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }
