@@ -56,9 +56,6 @@ private data class Particle(
     val spin: Float
 )
 
-/** 电弧折线的一个落点；重复按同一个键只刷新时刻，不重复入队。 */
-private class ArcNode(var x: Float, var y: Float, var at: Long)
-
 /**
  * 一条程序化闪电（借鉴网页 Canvas 闪电算法的关键设计）：
  * 路径只在生成时递归算一次（中点位移 + 概率分叉），之后每帧只衰减 [life]，
@@ -153,6 +150,12 @@ private class LightningBolt(
         }
         return life > 0f
     }
+
+    /** 重新激活：同一按键连击时把整条闪电（含分支）拉回满生命值 */
+    fun revive() {
+        life = 1f
+        for (b in branches) b.revive()
+    }
 }
 
 /**
@@ -183,9 +186,6 @@ private class HitBatch(
 ) {
     /** trail 样式的轨迹链：多次按键的曲线段依次拼接，null = 普通批次 */
     var chain: TrailChain? = null
-
-    /** 电弧专用：最近最多四个落点，null = 非电弧批次 */
-    var arcNodes: ArrayList<ArcNode>? = null
 
     /** 电弧专用：活跃的闪电对象（带独立生命值，按帧衰减淡出） */
     var arcBolts: ArrayList<LightningBolt>? = null
@@ -517,9 +517,11 @@ class KeyEffectView @JvmOverloads constructor(
     }
 
     /**
-     * 电弧落点：最多保留最近四个按键中心，落点之间两两连成闪电段。
-     * 每次落键都为整条折线重新生成一批 [LightningBolt]（电流重激一遍，
-     * 同时替换掉旧闪电避免叠加过亮）；停止落键后各条闪电按自身生命值逐渐消散。
+     * 电弧落点：每次有效按键生成一条闪电，连接「上一次落点 → 本次落点」
+     * （上一落点直接用全局 [lastHitX]/[lastHitY] 历史，不再单独维护列表——
+     * 之前按批维护落点时，首个按键会因闪电为空被立即回收，导致永远凑不满
+     * 两个点、闪电一条都出不来）。快速连按时多条闪电同时存活 = 最近几键的折线；
+     * 同一键连击把现有闪电重新激活；停止落键后各条按自身生命值逐渐消散。
      */
     private fun addArcHit(
         centerX: Float,
@@ -529,13 +531,12 @@ class KeyEffectView @JvmOverloads constructor(
         now: Long
     ) {
         val keyUnit = trailKeyUnit(keyWidth, keyHeight)
-        var batch = batches.lastOrNull { it.style == KeyEffectStyle.ARC && it.arcNodes != null }
+        var batch = batches.lastOrNull { it.style == KeyEffectStyle.ARC && it.arcBolts != null }
         if (batch == null) {
             batch = HitBatch(
                 emptyList(), KeyEffectStyle.ARC, now, 0L,
                 keyUnit = keyUnit
             ).apply {
-                arcNodes = ArrayList()
                 arcBolts = ArrayList()
                 arcLastFrameAt = now
                 expireAt = Long.MAX_VALUE
@@ -544,30 +545,20 @@ class KeyEffectView @JvmOverloads constructor(
             if (batches.size > MAX_BATCHES) batches.removeFirst()
         }
 
-        val nodes = batch.arcNodes ?: return
-        val last = nodes.lastOrNull()
-        if (last == null || hypot(centerX - last.x, centerY - last.y) >= ARC_NODE_MIN_DIST) {
-            nodes.add(ArcNode(centerX, centerY, now))
-            if (nodes.size > MAX_ARC_NODES) nodes.removeAt(0)
-        } else {
-            // 同一键连击：不增长折线，只把这个落点当作"刚刚按过"
-            last.x = centerX
-            last.y = centerY
-            last.at = now
-        }
+        val bolts = batch.arcBolts ?: return
         batch.keyUnit = keyUnit
         batch.tint = accentColor
         batch.arcLastFrameAt = now
         batch.expireAt = Long.MAX_VALUE
-        // 为折线的每一对相邻落点重新生成一条闪电（旧的全部替换）
-        val bolts = batch.arcBolts ?: return
-        bolts.clear()
-        val rnd = Random(now.toInt() xor nodes.size)
-        for (i in 0 until nodes.size - 1) {
-            val a = nodes[i]
-            val b = nodes[i + 1]
-            if (hypot(b.x - a.x, b.y - a.y) < MIN_ARC_SEGMENT_PX) continue
-            bolts.add(LightningBolt(a.x, a.y, b.x, b.y, rnd, isBranch = false, depthLevel = 0))
+        val px = lastHitX
+        val py = lastHitY
+        if (!px.isNaN() && hypot(centerX - px, centerY - py) >= ARC_NODE_MIN_DIST) {
+            // 新落点：生成一条从上一点到本点的闪电（保留旧的，各自独立淡出）
+            bolts.add(LightningBolt(px, py, centerX, centerY, Random(now.toInt()), isBranch = false, depthLevel = 0))
+            if (bolts.size > MAX_ARC_BOLTS) bolts.removeAt(0)
+        } else if (bolts.isNotEmpty()) {
+            // 同一键连击：不新增折线，把现有闪电重新拉回满生命值
+            for (b in bolts) b.revive()
         }
         recordHitPoint(centerX, centerY)
         scheduleFrame()
@@ -880,7 +871,7 @@ class KeyEffectView @JvmOverloads constructor(
             val batch = iter.next()
             val chain = batch.chain
             val next = when {
-                batch.arcNodes != null -> advanceArc(batch, now)
+                batch.arcBolts != null -> advanceArc(batch, now)
                 chain != null -> advanceTrail(batch, chain, now)
                 else -> NEXT_VSYNC
             }
@@ -1420,10 +1411,9 @@ class KeyEffectView @JvmOverloads constructor(
         private const val TRAIL_IDLE_MS = 500L
         /** trail 淡出时长 */
         private const val TRAIL_FADE_MS = 450L
-        /** 电弧折线最多连接最近四个按键；极近的重复按键视为同一点 */
-        private const val MAX_ARC_NODES = 4
+        /** 电弧闪电最多同时保留三条（= 最近四个按键之间的折线） */
+        private const val MAX_ARC_BOLTS = 3
         private const val ARC_NODE_MIN_DIST = 8f
-        private const val MIN_ARC_SEGMENT_PX = 4f
         /** 闪电主线宽度基准（占普通键宽比例），四层色带按 4/2/1/0.45 倍展开 */
         private const val ARC_BOLT_WIDTH_RATIO = 0.05f
         /** 拖尾长度上限（普通键宽的倍数）：超过这个距离的跳跃，拖尾也不会再拉长 */
@@ -1437,11 +1427,18 @@ class KeyEffectView @JvmOverloads constructor(
         private const val DRAGON_BITMAP_MIN_H = 96f
         private const val DRAGON_BITMAP_KEY_HEIGHTS = 4.4f
         /**
-         * 龙骨架关节比例表（0 = 龙头顶，1 = 尾尖），对应关节截图上的红点：
-         * 头部一节偏大，身体与尾巴逐节变短，观感接近截图的骨架划分
+         * 龙骨架 100 节：细分到每节只有几个像素，转弯时龙身平滑弯曲不露段差。
+         * 头两节各占全身 10%（保持头颈挺直），其余 98 节均分剩下的 80%。
          */
-        private val DRAGON_JOINTS = floatArrayOf(0f, 0.24f, 0.44f, 0.62f, 0.80f, 1f)
-        private val DRAGON_BONES = DRAGON_JOINTS.size - 1
+        private const val DRAGON_BONES = 100
+        private val DRAGON_JOINTS: FloatArray = FloatArray(DRAGON_BONES + 1).also { joints ->
+            joints[0] = 0f
+            joints[1] = 0.10f
+            joints[2] = 0.20f
+            for (i in 3..DRAGON_BONES) {
+                joints[i] = 0.20f + 0.80f * (i - 2) / (DRAGON_BONES - 2).toFloat()
+            }
+        }
         /** 相邻骨头在素材上多切一点重叠，旋转错开时不露缝 */
         private const val DRAGON_SEG_OVERLAP = 0.35f
         /** 龙身摆动：头部幅度小，尾部幅度大；低频大摆 + 高频小摆更像游动 */
