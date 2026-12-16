@@ -31,7 +31,7 @@
 
 先查 `git status --short --branch`、`git branch -vv`、`git submodule status`、`git worktree list` 和远端，保留已有修改与暂存。`SandyYuR/Zhongzhou-Goose` 的默认分支为 `Zhongzhou-Goose`，fork 以现场为准。
 
-获取远端用 `git fetch --no-recurse-submodules --prune origin`，仅按需初始化 `native/rime-prelude`。找符号同时查生产调用和测试，文件存在不等于仍在使用。
+需要同步远端（`git fetch` / `git pull`）时**先征得用户明确授权**（见下方铁律），获准后用 `git fetch --no-recurse-submodules --prune origin`，仅按需初始化 `native/rime-prelude`。找符号同时查生产调用和测试，文件存在不等于仍在使用。
 
 按改动阅读相关契约：
 
@@ -108,6 +108,14 @@ APK 门禁为 `tools/verify-direct-rime-apk.py`、`tools/audit-direct-rime-link.
 
 本项目**只用 Git 做版本管理**，不再把手工 `.bak` / `.orig` / `*_backup` 副本当作回滚依据。助手生成的备份只能放在本地 `.workbuddy/backups/`，且用完即删。
 
+## ★★★★ 铁律：未经用户明确下令，永远不许连接/推送 GitHub（2026-12-16 定案）
+
+- 用户没有明确下令时，**禁止一切连接 GitHub 的操作**：包括但不限于 `git push`、`git fetch`、`git pull`、`git ls-remote`、访问 `github.com` / `api.github.com` / `ssh.github.com`，以及任何网络连通性探测（curl/ssh 测试等）。
+- 收尾**只做本地 commit**；push 必须等用户明确说「推送/推上去/push」这类指令后才执行，一次授权只对当次有效。
+- 开工接续检查只能用**本地命令**（`git status`、`git log`、`git branch -vv`、`git remote -v`），不得为「同步远端」而自动 fetch。
+- 违反此条属于严重错误：既浪费用户积分（AI 调用量），又未经授权发起外部连接。
+- 此铁律对所有项目通用（同时登记在用户级长期记忆与项目记忆中）。
+
 | 项 | 约定 |
 | --- | --- |
 | 私人仓 | `OrganOsiris/<仓库名>`（private），只存当前用于打包 APK 的本目录源码 |
@@ -116,19 +124,18 @@ APK 门禁为 `tools/verify-direct-rime-apk.py`、`tools/audit-direct-rime-link.
 | 版本源 | OneDrive 中的本目录是唯一源码；`fcitx_fxliang_slik/fcitx5-android` 那份官方 fork 副本不入库 |
 | 禁止提交 | `.workbuddy/`、APK、`.gradle/`、`build/`、`local.properties`、签名密钥、Rime 用户数据、SDK 生成物 |
 
-每次接续（换电脑、换 AI、新会话）开工前必须先执行：
+每次接续（换电脑、换 AI、新会话）开工前只执行**本地检查**（不连远端，见上方铁律）：
 
 ```sh
 git status --short --branch
 git branch -vv
 git remote -v
-git fetch --prune origin
-git pull --rebase origin fx-rime-only
+git log --oneline -5
 ```
 
 确认工作区没有未保存的用户改动后再动手；遇到冲突先解决并保留用户精剪状态，不确定就停下来问。本地未提交改动是用户的工作成果，禁止直接丢弃或覆盖。
 
-收尾必须提交并推送：**只 `git add` 明确列出的文件**（禁止 `git add -A` 全量暂存），提交信息用 `类型(范围): 中文说明`，然后 `git push origin fx-rime-only`。推送、发布、强推都需要用户明确授权；强推只能用 `--force-with-lease`。
+收尾只做本地提交：**只 `git add` 明确列出的文件**（禁止 `git add -A` 全量暂存），提交信息用 `类型(范围): 中文说明`。**push 必须等用户明确下令**，不得自动执行；强推须另行授权且只能用 `--force-with-lease`。
 
 跨机同步曾把 `gradle/wrapper` 下的文件变成 42 字节文本或 0 字节，提交前确认 Wrapper 完好（`gradle-wrapper.jar` 约 43 KB）。具体机器上的构建环境差异记录在 `.workbuddy/memory/`，不入库。
 
