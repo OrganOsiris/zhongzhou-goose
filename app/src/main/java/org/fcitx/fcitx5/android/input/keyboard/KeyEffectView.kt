@@ -125,7 +125,8 @@ private class LightningBolt(
         if (depth > 2 && rnd.nextFloat() < branchProb) {
             val angle = atan2((by - my).toDouble(), (bx - mx).toDouble()) +
                 (rnd.nextFloat() - 0.5f) * 0.9 * PI
-            val branchLen = dist * (0.3 + rnd.nextFloat() * 0.5)
+            // 分叉长度减半（原 0.3~0.8 倍父段长度），避免支线过长显得杂乱
+            val branchLen = dist * (0.15 + rnd.nextFloat() * 0.25)
             branches.add(
                 LightningBolt(
                     mx, my,

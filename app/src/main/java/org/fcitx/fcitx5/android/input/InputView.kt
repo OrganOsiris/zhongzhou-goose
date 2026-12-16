@@ -3222,7 +3222,7 @@ class InputView(
                 floatArrayOf(
                     random.nextFloat() * 360f,
                     0.55f + random.nextFloat() * 0.45f,
-                    0.72f + random.nextFloat() * 0.20f
+                    0.78f + random.nextFloat() * 0.20f
                 )
             )
         }
