@@ -43,7 +43,7 @@ class InputStatsActivity : SettingsUiActivity() {
     private val store by lazy { InputStats.get(this) }
     private lateinit var content: LinearLayout
     private lateinit var scroll: ScrollView
-    private var period = 0
+    private var period = 4 // 默认显示「全部」，而非「今日」（periodTitles[4]=stats_all）
     private var schema: String? = null
     private var settingsExpanded: Boolean? = null
     private var data: StatsSnapshot? = null
@@ -79,7 +79,7 @@ class InputStatsActivity : SettingsUiActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        period = savedInstanceState?.getInt("period",0)?.coerceIn(0,4) ?: 0
+        period = savedInstanceState?.getInt("period",4)?.coerceIn(0,4) ?: 4
         schema = savedInstanceState?.getString("schema")
         if (savedInstanceState?.containsKey("settingsExpanded") == true) settingsExpanded=savedInstanceState.getBoolean("settingsExpanded")
         val toolbar = MaterialToolbar(this).apply { setTitle(R.string.stats_short_title); setNavigationIcon(R.drawable.ic_baseline_arrow_back_24) }

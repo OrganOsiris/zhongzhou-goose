@@ -4,8 +4,10 @@
  */
 package org.fcitx.fcitx5.android.input.bar.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.transition.Slide
 import android.transition.TransitionManager
 import android.transition.TransitionSet
@@ -13,6 +15,7 @@ import android.view.View
 import android.view.Gravity
 import android.view.animation.AlphaAnimation
 import android.view.animation.AnimationSet
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.TranslateAnimation
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -130,13 +133,30 @@ class IdleUi(
         isSingleLine = true
     }
 
+    /**
+     * 语音波形条：圆角胶囊 + 主题强调色，替代原来的纯色小方块。
+     *
+     * 波形色优先取强调键的前景色（多数主题里就是那颗醒目的功能键色），
+     * 没有则回退到候选文字色 —— 与键盘整体的配色语言一致。
+     * 每根条的背景独立，方便按激活与否调整 alpha。
+     */
+    private val voiceWaveColor = theme.accentKeyTextColor ?: theme.candidateTextColor
+
     private val voiceBars = List(12) {
         View(ctx).apply {
-            setBackgroundColor(theme.keyTextColor)
-            alpha = 0.35f
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(voiceWaveColor)
+                // 胶囊圆角在 onMeasure 后按实际宽度设置（宽度固定 4dp）
+                cornerRadius = ctx.dp(2).toFloat()
+            }
+            alpha = 0.3f
         }
     }
 
+    /** 每条波形的当前高度(px)，动画在它与目标高度之间插值，避免跳变。 */
+    private val voiceBarHeights = IntArray(12) { ctx.dp(5) }
+    private val voiceBarAnimators = arrayOfNulls<ValueAnimator>(12)
     private var voiceWavePhase = 0
     private var lastVoiceLevelAt = 0L
 
@@ -151,7 +171,7 @@ class IdleUi(
         setPadding(dp(8), 0, dp(8), 0)
         add(voiceStatusText, lParams(0, wrapContent, weight = 1f))
         voiceBars.forEach { bar ->
-            add(bar, LinearLayout.LayoutParams(dp(3), dp(8)).apply {
+            add(bar, LinearLayout.LayoutParams(dp(4), dp(5)).apply {
                 marginStart = dp(3)
             })
         }
@@ -450,6 +470,7 @@ class IdleUi(
             val waveDistance = kotlin.math.abs(index - voiceWavePhase).let {
                 minOf(it, voiceBars.size - it)
             }
+            // 频谱轮廓：中段高、两端低，再叠加轻微的错落，观感更像声波而非等高方块
             val animatedHeight = ctx.dp(5 + (4 - waveDistance.coerceAtMost(4)) * 4)
             val levelHeight = ctx.dp(5 + ((index % 4) + 1) * 4)
             val targetHeight = when {
@@ -457,18 +478,49 @@ class IdleUi(
                 index < active -> levelHeight
                 else -> ctx.dp(5)
             }
-            bar.layoutParams = bar.layoutParams.apply { this.height = targetHeight }
-            bar.alpha = when {
-                animated -> if (waveDistance <= 3) 0.9f else 0.3f
-                index < active -> 0.95f
-                else -> 0.25f
+            val targetAlpha = when {
+                animated -> if (waveDistance <= 3) 0.95f else 0.28f
+                index < active -> 1f
+                else -> 0.22f
             }
+            setVoiceBarHeight(index, bar, targetHeight, targetAlpha)
+        }
+    }
+
+    /**
+     * 平滑地把一条波形过渡到目标高度/透明度。
+     * 关掉动画时直接落地，避免逐条 ValueAnimator 带来无谓开销。
+     */
+    private fun setVoiceBarHeight(index: Int, bar: View, target: Int, targetAlpha: Float) {
+        voiceBarAnimators[index]?.cancel()
+        bar.alpha = targetAlpha
+        if (disableAnimation) {
+            voiceBarHeights[index] = target
+            bar.updateLayoutParams { height = target }
+            return
+        }
+        val from = voiceBarHeights[index]
+        if (from == target) return
+        ValueAnimator.ofInt(from, target).apply {
+            duration = 180L
+            interpolator = DecelerateInterpolator(1.5f)
+            addUpdateListener { anim ->
+                val h = anim.animatedValue as Int
+                voiceBarHeights[index] = h
+                bar.updateLayoutParams { height = h }
+            }
+            voiceBarAnimators[index] = this
+            start()
         }
     }
 
     fun hideVoiceStatus() {
         if (voiceStatusBar.visibility == View.GONE) return
         stopVoiceWave()
+        voiceBarAnimators.forEachIndexed { index, animator ->
+            animator?.cancel()
+            voiceBarAnimators[index] = null
+        }
         voiceStatusBar.visibility = View.GONE
         if (currentState == State.NumberRow) {
             numberRow.keyActionListener = commonKeyActionListener.listener

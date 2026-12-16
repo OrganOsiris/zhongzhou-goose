@@ -28,6 +28,8 @@ enum class KeyEffectStyle(
     HEARTBEAT(R.string.key_effect_heartbeat),
     METEOR(R.string.key_effect_meteor),
     DRAGON(R.string.key_effect_dragon),
+    /** 电弧：复用星轨的跨按键轨迹链，画成会弯折的锯齿闪电，停留比星轨更久。 */
+    ARC(R.string.key_effect_arc),
     RANDOM(R.string.key_effect_random);
 
     companion object {

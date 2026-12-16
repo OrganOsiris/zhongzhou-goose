@@ -64,7 +64,13 @@ private class HitBatch(
     var trailPrevX: Float = 0f,
     var trailPrevY: Float = 0f,
     /** 一次普通按键的宽度，作为拖尾长度与行进速度的标尺（4 个键宽） */
-    var keyUnit: Float = 0f
+    var keyUnit: Float = 0f,
+    // 默认值 = KeyEffectView 里的 TRAIL_IDLE_MS(500) / TRAIL_FADE_MS(450)；
+    // 这里是 top-level 类，无法引用 KeyEffectView.companion 的常量，故写字面量。
+    /** 抵达终点后等待新落点的时长。电弧比星轨/龙游停留更久，故按样式区分。 */
+    var idleMs: Long = 500L,
+    /** 淡出时长。电弧同样拉长，避免一闪即逝。 */
+    var fadeMs: Long = 450L
 ) {
     /** trail 样式的轨迹链：多次按键的曲线段依次拼接，null = 普通批次 */
     var chain: TrailChain? = null
@@ -265,6 +271,10 @@ class KeyEffectView @JvmOverloads constructor(
     private val scratchPoint = FloatArray(2)
     private val scratchTail = FloatArray(2)
     private val scratchHead = FloatArray(2)
+    /** 电弧折线缓冲，避免逐帧分配 */
+    private val arcX = FloatArray(MAX_ARC_SEGMENTS + 1)
+    private val arcY = FloatArray(MAX_ARC_SEGMENTS + 1)
+    private val arcPath = Path()
 
     private val batches = ArrayDeque<HitBatch>()
     private val landedBatches = ArrayDeque<LandedBatch>()
@@ -324,7 +334,8 @@ class KeyEffectView @JvmOverloads constructor(
             style
         }
         val now = SystemClock.uptimeMillis()
-        val trailStyle = effective == KeyEffectStyle.METEOR || effective == KeyEffectStyle.DRAGON
+        val trailStyle = effective == KeyEffectStyle.METEOR ||
+            effective == KeyEffectStyle.DRAGON || effective == KeyEffectStyle.ARC
 
         if (trailStyle) {
             // 星轨 / 龙游：全程只养一条。特效还活着就把本次按键作为新轨迹段
@@ -410,6 +421,8 @@ class KeyEffectView @JvmOverloads constructor(
             chain = TrailChain().also { it.append(seg) }
             tint = accentColor
             expireAt = Long.MAX_VALUE   // trail 的移除时刻由淡出进度决定
+            idleMs = if (effective == KeyEffectStyle.ARC) ARC_IDLE_MS else TRAIL_IDLE_MS
+            fadeMs = if (effective == KeyEffectStyle.ARC) ARC_FADE_MS else TRAIL_FADE_MS
             // 首段计划：落键 + 起步延迟出发，TRAIL_TRAVEL_MS 走完
             segPlanStart.add(now + TRAIL_START_DELAY_MS)
             segPlanDur.add(TRAIL_TRAVEL_MS / speedFactor)
@@ -646,8 +659,8 @@ class KeyEffectView @JvmOverloads constructor(
                 }
             }
 
-            KeyEffectStyle.METEOR, KeyEffectStyle.DRAGON -> {
-                // 星轨 / 龙游：单个粒子代表头部，实际轨迹由 drawMeteor / drawDragonSwim 绘制
+            KeyEffectStyle.METEOR, KeyEffectStyle.DRAGON, KeyEffectStyle.ARC -> {
+                // 星轨 / 龙游 / 电弧：单个粒子代表头部，实际轨迹由各自的 draw* 绘制
                 listOf(p(cx, cy, 0f, 0f, scale * 0.16f))
             }
 
@@ -716,10 +729,10 @@ class KeyEffectView @JvmOverloads constructor(
             batch.headDist = chain.length
             batch.reachEndAt = now
         }
-        val fadeAt = batch.reachEndAt + TRAIL_IDLE_MS
+        val fadeAt = batch.reachEndAt + batch.idleMs
         if (now < fadeAt) return fadeAt
         batch.fadeStartAt = fadeAt
-        batch.expireAt = fadeAt + TRAIL_FADE_MS
+        batch.expireAt = fadeAt + batch.fadeMs
         return NEXT_VSYNC
     }
 
@@ -746,7 +759,7 @@ class KeyEffectView @JvmOverloads constructor(
         if (batch.fadeStartAt < 0) {
             1f
         } else {
-            (1f - (now - batch.fadeStartAt) / TRAIL_FADE_MS.toFloat()).coerceIn(0f, 1f)
+            (1f - (now - batch.fadeStartAt) / batch.fadeMs.toFloat()).coerceIn(0f, 1f)
         }
 
     override fun onDraw(canvas: Canvas) {
@@ -757,6 +770,7 @@ class KeyEffectView @JvmOverloads constructor(
                 // trail 样式：位置/淡出由 advanceTrail 维护，直接画
                 KeyEffectStyle.METEOR -> drawMeteor(canvas, batch, now)
                 KeyEffectStyle.DRAGON -> drawDragonSwim(canvas, batch, now)
+                KeyEffectStyle.ARC -> drawArc(canvas, batch, now)
                 else -> {
                     val elapsed = now - batch.bornAt
                     val t = (elapsed.toFloat() / batch.durationMs).coerceIn(0f, 1f)
@@ -934,6 +948,119 @@ class KeyEffectView @JvmOverloads constructor(
         canvas.drawCircle(scratchHead[0], scratchHead[1], width * 1.35f, paint)
         paint.color = colorAlpha(Color.WHITE, modulatedAlpha(color, (baseAlpha * 0.9f).toInt()))
         canvas.drawCircle(scratchHead[0], scratchHead[1], width * 0.45f, paint)
+    }
+
+    /**
+     * 电弧：一道沿按键轨迹弯折的锯齿闪电。
+     *
+     * 轨迹本身复用星轨的 [TrailChain] —— 每次落键都会把新段接到链尾，
+     * 所以电弧天然可以跨多个按键弯折、由龙头（电弧头）逐段追赶。
+     * 与星轨不同的是这里不画平滑尾焰，而是沿链在两者之间插入垂直方向的
+     * 随机抖动点，连成锯齿折线，并叠一条分叉，观感是一道「劈啪」的电流。
+     *
+     * 抖动 seed 每 [ARC_JITTER_MS] 换一次，逐帧重画时锯齿会跳动，像真电弧；
+     * 淡出统一走 Paint 级 alpha，渐变各 stop 保持不透明（避免 premul 把暗段拉亮）。
+     */
+    private fun drawArc(canvas: Canvas, batch: HitBatch, now: Long) {
+        val chain = batch.chain ?: return
+        if (chain.length < MIN_TRAIL_LENGTH) return
+        val fade = trailFade(batch, now)
+        if (fade <= 0f) return
+
+        val headDist = batch.headDist
+        // 拖尾长度：电弧比星轨长一些（5 个普通键宽），跨键弯折更明显
+        val tailDist = (headDist - batch.keyUnit * ARC_TAIL_KEY_WIDTHS).coerceAtLeast(0f)
+        val bodyLength = headDist - tailDist
+        if (bodyLength < 1f) return
+
+        val drawAlpha = (255f * fade).toInt().coerceIn(0, 255)
+        if (drawAlpha <= 0) return
+        val color = batch.tint
+        val seed = now / ARC_JITTER_MS
+        val rnd = Random(seed)
+        val steps = (bodyLength / ARC_SEGMENT_PX).toInt().coerceIn(6, MAX_ARC_SEGMENTS)
+        val amplitude = max(2f, batch.keyUnit * ARC_JITTER_RATIO)
+
+        // 沿轨迹链采样中心线，逐点施加垂直抖动，得到锯齿折线
+        val n = steps + 1
+        if (arcX.size < n) return
+        for (i in 0..steps) {
+            val d = tailDist + bodyLength * i / steps.toFloat()
+            chain.pointAt(d, scratchPoint)
+            val px = scratchPoint[0]
+            val py = scratchPoint[1]
+            // 首尾两端不抖（接在落点上），中段抖动最大
+            val envelope = sin(i / steps.toFloat() * PI_F)
+            val offset = (rnd.nextFloat() - 0.5f) * 2f * amplitude * envelope
+            chain.tangentAt(d, scratchTail)
+            // 法线方向 = 切线旋转 90°
+            arcX[i] = px - scratchTail[1] * offset
+            arcY[i] = py + scratchTail[0] * offset
+        }
+
+        // 三层描边：外层柔光 → 主色 → 白色内芯，一次 Path 复用
+        arcPath.reset()
+        arcPath.moveTo(arcX[0], arcY[0])
+        for (i in 1..steps) arcPath.lineTo(arcX[i], arcY[i])
+        strokePaint.shader = null
+        strokePaint.style = Paint.Style.STROKE
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        strokePaint.strokeJoin = Paint.Join.ROUND
+        paint.shader = null
+
+        // 主色宽度随键宽自适应
+        val mainWidth = max(2.5f, batch.keyUnit * ARC_WIDTH_RATIO)
+        // 外发光
+        strokePaint.strokeWidth = mainWidth * 2.8f
+        strokePaint.color = colorAlpha(color, (drawAlpha * 0.22f).toInt().coerceIn(0, 255))
+        canvas.drawPath(arcPath, strokePaint)
+        // 主色
+        strokePaint.strokeWidth = mainWidth
+        strokePaint.color = colorAlpha(color, drawAlpha)
+        canvas.drawPath(arcPath, strokePaint)
+        // 白色内芯（按主色透明度调制，随机换色时不会突兀发白）
+        strokePaint.strokeWidth = mainWidth * 0.4f
+        strokePaint.color = Color.argb(
+            modulatedAlpha(color, (drawAlpha * 0.9f).toInt().coerceIn(0, 255)),
+            255, 255, 255
+        )
+        canvas.drawPath(arcPath, strokePaint)
+
+        // 分叉：从锯齿中段某点岔出一小段，随 seed 变化时隐时现
+        if (steps >= 8 && rnd.nextFloat() < 0.75f) {
+            val forkAt = steps / 3 + rnd.nextInt(steps / 3)
+            val fx = arcX[forkAt]
+            val fy = arcY[forkAt]
+            chain.pointAt(tailDist + bodyLength * forkAt / steps.toFloat(), scratchTail)
+            chain.tangentAt(tailDist + bodyLength * forkAt / steps.toFloat(), scratchHead)
+            val dirX = -scratchHead[1]
+            val dirY = scratchHead[0]
+            val sign = if (rnd.nextBoolean()) 1f else -1f
+            val branchLen = bodyLength * ARC_BRANCH_RATIO
+            arcPath.reset()
+            arcPath.moveTo(fx, fy)
+            // 分叉走两折，末端偏回轨迹方向一点，像被"劈"出去的支流
+            arcPath.lineTo(
+                fx + dirX * branchLen * sign,
+                fy + dirY * branchLen * sign
+            )
+            arcPath.lineTo(
+                fx + dirX * branchLen * 1.6f * sign + (scratchHead[0]) * branchLen * 0.5f,
+                fy + dirY * branchLen * 1.6f * sign + (scratchHead[1]) * branchLen * 0.5f
+            )
+            strokePaint.strokeWidth = mainWidth * 0.55f
+            strokePaint.color = colorAlpha(color, (drawAlpha * 0.6f).toInt().coerceIn(0, 255))
+            canvas.drawPath(arcPath, strokePaint)
+        }
+
+        // 电弧头：贴一张小的发光点，强调电流前沿
+        paint.style = Paint.Style.FILL
+        paint.color = colorAlpha(color, (drawAlpha * 0.35f).toInt().coerceIn(0, 255))
+        canvas.drawCircle(arcX[steps], arcY[steps], mainWidth * 1.6f, paint)
+        paint.color = Color.argb(
+            modulatedAlpha(color, drawAlpha), 255, 255, 255
+        )
+        canvas.drawCircle(arcX[steps], arcY[steps], mainWidth * 0.5f, paint)
     }
 
     /**
@@ -1490,6 +1617,22 @@ class KeyEffectView @JvmOverloads constructor(
         private const val TRAIL_IDLE_MS = 500L
         /** trail 淡出时长 */
         private const val TRAIL_FADE_MS = 450L
+        /** 电弧：抵达终点后停留更久（普通 trail 500ms → 电弧 1200ms） */
+        private const val ARC_IDLE_MS = 1200L
+        /** 电弧：淡出也更慢（普通 450ms → 电弧 700ms） */
+        private const val ARC_FADE_MS = 700L
+        /** 电弧拖尾长度上限（普通键宽倍数），比星轨的 4 略长以便跨键弯折 */
+        private const val ARC_TAIL_KEY_WIDTHS = 5f
+        /** 电弧锯齿抖动 seed 的换挡间隔（毫秒），越小跳得越急 */
+        private const val ARC_JITTER_MS = 55L
+        /** 锯齿点间距（像素）与抖动幅度（相对键宽） */
+        private const val ARC_SEGMENT_PX = 14f
+        private const val ARC_JITTER_RATIO = 0.16f
+        /** 电弧主线宽（相对键宽）与分叉长度（相对弧长） */
+        private const val ARC_WIDTH_RATIO = 0.09f
+        private const val ARC_BRANCH_RATIO = 0.12f
+        /** 电弧折线采样点上限 */
+        private const val MAX_ARC_SEGMENTS = 48
         /** 拖尾长度上限（普通键宽的倍数）：超过这个距离的跳跃，拖尾也不会再拉长 */
         private const val METEOR_TAIL_KEY_WIDTHS = 4f
         private const val MAX_TRAIL_SEGMENTS = 32

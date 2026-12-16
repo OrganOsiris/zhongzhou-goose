@@ -1453,6 +1453,7 @@
     <string name="key_effect_heartbeat">心有灵犀</string>
     <string name="key_effect_meteor">星轨</string>
     <string name="key_effect_dragon">龙游</string>
+    <string name="key_effect_arc">电弧</string>
     <string name="key_effect_random">随遇随机</string>
     <string name="key_effect_custom_color_enabled">使用自定义光效颜色</string>
     <string name="key_effect_custom_color">光效颜色</string>
