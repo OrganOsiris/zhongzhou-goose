@@ -623,6 +623,103 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     fun postFcitxKeyJob(block: suspend FcitxAPI.() -> Unit): Job = postFcitxKeyJob("key", block)
 
+    /** Literal keys, clipboard text and final voice results share the admitted input FIFO. */
+    fun commitLiteralTextOrdered(
+        text: String, cursor: Int = -1, calculatorKey: Char? = null, onResult: ((Boolean) -> Unit)? = null
+    ): Job {
+        val editor = editorSession.capture()
+        val connection = currentInputConnection
+        if (editor == null || connection == null) {
+            onResult?.invoke(false)
+            return Job().apply { complete() }
+        }
+        var accepted = false
+        return postFcitxKeyJobWithTicket("literal") { ticket ->
+            val current = withContext(Dispatchers.Main.immediate) {
+                editor.isCurrent() && currentInputConnection === connection && FcitxDaemon.canDeliverInputKey(ticket)
+            }
+            if (!current) return@postFcitxKeyJobWithTicket
+            // Decide after pending KP keys, before the literal path selects a candidate and resets Rime.
+            if (calculatorKey != null && isCalculatorInput()) {
+                sendKey(calculatorKey, KeyStates.Virtual.states)
+                accepted = true
+                return@postFcitxKeyJobWithTicket
+            }
+            awaitTextProcessingEvents(this)
+            val capturing = withContext(Dispatchers.Main.immediate) { textProcessing.isActive }
+            if (capturing) confirmRimeForTextProcessing(this)
+            else if (inputMethodEntryCached.languageCode.startsWith("zh")) {
+                if (clientPreeditCached.isNotEmpty() || inputPanelCached.preedit.isNotEmpty()) {
+                    check(select(0)) { "Pending Rime candidate could not be confirmed" }
+                    awaitTextProcessingEvents(this)
+                }
+            } else withContext(Dispatchers.Main.immediate) {
+                if (editor.isCurrent() && currentInputConnection === connection) finishComposingEditorText()
+            }
+            reset()
+            awaitTextProcessingEvents(this)
+            withContext(Dispatchers.Main.immediate) {
+                if (editor.isCurrent() && currentInputConnection === connection && FcitxDaemon.canDeliverInputKey(ticket)) {
+                    accepted = dispatchCommitText(text, cursor) == CommitRequestResult.REQUEST_ACCEPTED
+                }
+            }
+        }.also { job -> job.invokeOnCompletion { onResult?.invoke(accepted) } }
+    }
+
+    internal fun postTextProcessingJob(block: suspend FcitxAPI.() -> Unit): Job =
+        postFcitxKeyJob("text-processing", block)
+
+    /** A marker in the same native event FIFO confirms that every earlier effect reached Main. */
+    internal suspend fun awaitTextProcessingEvents(api: FcitxAPI) {
+        val marker = api.enqueueInputEventBarrier()
+        check(marker > 0) { "Input event delivery barriers are unavailable" }
+        withTimeout(5_000L) { textProcessingEvents.first { it >= marker } }
+    }
+
+    internal fun discardTextProcessingKey(timestamp: Int) { cachedKeyEvents.remove(timestamp) }
+
+    internal suspend fun confirmRimeForTextProcessing(api: FcitxAPI) {
+        awaitTextProcessingEvents(api)
+        if (!api.isEmpty()) {
+            check(api.select(0)) { "Pending Rime candidate could not be confirmed" }
+            awaitTextProcessingEvents(api)
+            check(api.isEmpty()) { "Rime still has pending composition" }
+        }
+    }
+
+    internal fun canUseTextProcessing(): Boolean =
+        editorSession.isActive && applicationInputConnection != null && jsAppInputConnection == null &&
+            currentInputEditorInfo != null && currentInputEditorInfo.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_NULL &&
+            capabilityFlags.flags and (CapabilityFlag.PasswordOrSensitive.flag or CapabilityFlag.Disable.flag) == 0UL
+
+    internal fun renderTextProcessing(text: FormattedText, anchor: Int): Boolean {
+        val ic = applicationInputConnection ?: return false
+        val target = anchor + text.cursor.coerceIn(0, text.length)
+        composing.update(anchor, anchor + text.length)
+        composingText = text
+        selection.predict(target)
+        var accepted = false
+        ic.withBatchEdit {
+            accepted = setComposingText(text.toSpannedString(highlightColor), 1)
+            if (accepted && target != anchor + text.length) accepted = setSelection(target, target)
+        }
+        return accepted
+    }
+
+    internal fun finishTextProcessing(ic: android.view.inputmethod.InputConnection, text: String, anchor: Int): Boolean {
+        if (ic !== applicationInputConnection || jsAppInputConnection != null) return false
+        selection.predict(anchor + text.length)
+        resetComposingState()
+        return ic.commitText(text, 1)
+    }
+
+    internal fun abandonTextProcessingProjection() { resetComposingState() }
+
+    internal fun releaseTextProcessing() {
+        resetComposingState()
+        applicationInputConnection?.finishComposingText()
+    }
+
     /** All privacy checks are repeated at delivery, before statistics receives any text. */
     private fun activeStatistics(): InputStats? {
         if (statisticsStore?.isEnabled == false) return null
