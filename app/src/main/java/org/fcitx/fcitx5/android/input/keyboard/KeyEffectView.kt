@@ -5,7 +5,8 @@
  * 每次按键向它投递一个 KeyHit，它在 onDraw 里按当前样式绘制粒子，
  * 用 Choreographer 逐帧刷新，粒子寿命结束后自动停止调度。
  *
- * 龙游与电弧改用 CC0 黑白位图 + 当前光效颜色滤镜（见 drawable-nodpi），
+ * 龙游是「素材骨架分段蒙皮」动画：CC0 黑白龙图按关节切段后蒙在轨迹链上
+ * （SRC_IN 按当前光效颜色滤镜）；电弧是程序化闪电（借鉴网页 Canvas 闪电算法），
  * 其余粒子特效仍是 Kotlin/Canvas 自绘：不触碰 native，不依赖 GPU 特殊能力。
  */
 package org.fcitx.fcitx5.android.input.keyboard
@@ -28,6 +29,7 @@ import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.View
 import org.fcitx.fcitx5.android.R
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -56,6 +58,102 @@ private data class Particle(
 
 /** 电弧折线的一个落点；重复按同一个键只刷新时刻，不重复入队。 */
 private class ArcNode(var x: Float, var y: Float, var at: Long)
+
+/**
+ * 一条程序化闪电（借鉴网页 Canvas 闪电算法的关键设计）：
+ * 路径只在生成时递归算一次（中点位移 + 概率分叉），之后每帧只衰减 [life]，
+ * 形状保持稳定，淡出过程不会每帧重排锯齿；分支是独立对象，衰减更快、更细更淡。
+ */
+private class LightningBolt(
+    ax: Float,
+    ay: Float,
+    bx: Float,
+    by: Float,
+    rnd: Random,
+    isBranch: Boolean,
+    depthLevel: Int
+) {
+    private val rnd = rnd
+    private val depthLevel = depthLevel
+
+    /** 主路径顶点（x,y 成对，不含起点），按从起点到终点顺序排列 */
+    private val points = ArrayList<Float>()
+
+    /** 从本条闪电分出的支线，各自独立衰减 */
+    val branches = ArrayList<LightningBolt>()
+
+    /** 已经生成好的绘制路径（顶点固定，只需 build 一次） */
+    val path = Path()
+
+    val startX = ax
+    val startY = ay
+    val endX: Float
+    val endY: Float
+
+    /** 生命值 1 → 0，归零后整条移除 */
+    var life = 1f
+        private set
+
+    /** 每帧衰减速度（按 16.67ms 一帧折算）：支线消失得更干脆 */
+    private val decay = if (isBranch) 0.055f + rnd.nextFloat() * 0.04f else 0.02f + rnd.nextFloat() * 0.02f
+
+    /** 分叉概率：只在前两层长支线，更深层不再分叉（与网页版一致） */
+    private val branchProb = when (depthLevel) {
+        0 -> 0.3f
+        1 -> 0.15f
+        else -> 0f
+    }
+
+    init {
+        generate(ax, ay, bx, by, if (isBranch) 4 else 6, if (isBranch) 0.3f else 0.2f)
+        endX = if (points.size >= 2) points[points.size - 2] else bx
+        endY = if (points.size >= 2) points[points.size - 1] else by
+        path.moveTo(ax, ay)
+        var i = 0
+        while (i < points.size) {
+            path.lineTo(points[i], points[i + 1])
+            i += 2
+        }
+    }
+
+    /** 递归中点位移：抖动幅度与当前子段长度成正比，越细分叉越小 */
+    private fun generate(ax: Float, ay: Float, bx: Float, by: Float, depth: Int, jitterRatio: Float) {
+        if (depth == 0) {
+            points.add(bx)
+            points.add(by)
+            return
+        }
+        val dist = hypot(bx - ax, by - ay)
+        val mx = (ax + bx) * 0.5f + (rnd.nextFloat() - 0.5f) * dist * jitterRatio
+        val my = (ay + by) * 0.5f + (rnd.nextFloat() - 0.5f) * dist * jitterRatio
+        generate(ax, ay, mx, my, depth - 1, jitterRatio)
+        generate(mx, my, bx, by, depth - 1, jitterRatio)
+        // 狂暴分叉：从当前中点随机长出一条支线，支线还能再生一层更细的支线
+        if (depth > 2 && rnd.nextFloat() < branchProb) {
+            val angle = atan2((by - my).toDouble(), (bx - mx).toDouble()) +
+                (rnd.nextFloat() - 0.5f) * 0.9 * PI
+            val branchLen = dist * (0.3 + rnd.nextFloat() * 0.5)
+            branches.add(
+                LightningBolt(
+                    mx, my,
+                    (mx + cos(angle) * branchLen).toFloat(),
+                    (my + sin(angle) * branchLen).toFloat(),
+                    rnd, true, depthLevel + 1
+                )
+            )
+        }
+    }
+
+    /** 推进生命值（dtMs = 距上一帧毫秒数）；返回 false 表示主路径已消散 */
+    fun advance(dtMs: Float): Boolean {
+        life -= decay * dtMs / 16.67f
+        val branchIter = branches.iterator()
+        while (branchIter.hasNext()) {
+            if (!branchIter.next().advance(dtMs)) branchIter.remove()
+        }
+        return life > 0f
+    }
+}
 
 /**
  * 一次按键产生的效果批次。同一批粒子共享起始时间与样式，便于统一淡出。
@@ -89,11 +187,11 @@ private class HitBatch(
     /** 电弧专用：最近最多四个落点，null = 非电弧批次 */
     var arcNodes: ArrayList<ArcNode>? = null
 
-    /** 电弧专用：最后一次落键时刻；超过保持时间后整条折线淡出 */
-    var arcLastHitAt: Long = 0L
+    /** 电弧专用：活跃的闪电对象（带独立生命值，按帧衰减淡出） */
+    var arcBolts: ArrayList<LightningBolt>? = null
 
-    /** 电弧专用：淡出开始时刻，-1 = 尚未开始 */
-    var arcFadeStartAt: Long = -1L
+    /** 电弧专用：上一帧时刻，用于推进闪电生命值 */
+    var arcLastFrameAt: Long = 0L
 
     /** trail 当前配色：每次追加轨迹段时更新，龙身按它派生深浅色 */
     var tint: Int = Color.WHITE
@@ -280,8 +378,6 @@ class KeyEffectView @JvmOverloads constructor(
     }
     private val wavePath = Path()
     private val dragonDetailPath = Path()
-    private val lightningPath = Path()
-    private val lightningBranchPath = Path()
 
     private val scratchPoint = FloatArray(2)
     private val scratchTail = FloatArray(2)
@@ -421,8 +517,9 @@ class KeyEffectView @JvmOverloads constructor(
     }
 
     /**
-     * 电弧落点：最多保留最近四个按键中心。重复敲同一键只刷新时刻；
-     * 每次新落点都把整条折线从淡出状态拉回，停止按键后再让拖尾整体消失。
+     * 电弧落点：最多保留最近四个按键中心，落点之间两两连成闪电段。
+     * 每次落键都为整条折线重新生成一批 [LightningBolt]（电流重激一遍，
+     * 同时替换掉旧闪电避免叠加过亮）；停止落键后各条闪电按自身生命值逐渐消散。
      */
     private fun addArcHit(
         centerX: Float,
@@ -435,11 +532,12 @@ class KeyEffectView @JvmOverloads constructor(
         var batch = batches.lastOrNull { it.style == KeyEffectStyle.ARC && it.arcNodes != null }
         if (batch == null) {
             batch = HitBatch(
-                emptyList(), KeyEffectStyle.ARC, now,
-                ARC_HOLD_MS + ARC_FADE_MS,
+                emptyList(), KeyEffectStyle.ARC, now, 0L,
                 keyUnit = keyUnit
             ).apply {
                 arcNodes = ArrayList()
+                arcBolts = ArrayList()
+                arcLastFrameAt = now
                 expireAt = Long.MAX_VALUE
             }
             batches.addLast(batch)
@@ -459,21 +557,35 @@ class KeyEffectView @JvmOverloads constructor(
         }
         batch.keyUnit = keyUnit
         batch.tint = accentColor
-        batch.arcLastHitAt = now
-        batch.arcFadeStartAt = -1L
+        batch.arcLastFrameAt = now
         batch.expireAt = Long.MAX_VALUE
-        batch.lastMoveAt = now
+        // 为折线的每一对相邻落点重新生成一条闪电（旧的全部替换）
+        val bolts = batch.arcBolts ?: return
+        bolts.clear()
+        val rnd = Random(now.toInt() xor nodes.size)
+        for (i in 0 until nodes.size - 1) {
+            val a = nodes[i]
+            val b = nodes[i + 1]
+            if (hypot(b.x - a.x, b.y - a.y) < MIN_ARC_SEGMENT_PX) continue
+            bolts.add(LightningBolt(a.x, a.y, b.x, b.y, rnd, isBranch = false, depthLevel = 0))
+        }
         recordHitPoint(centerX, centerY)
         scheduleFrame()
     }
 
-    /** 电弧保持 / 淡出推进：完全不经过星轨的轨迹链与龙头追点逻辑。 */
+    /**
+     * 电弧逐帧推进：只衰减每条闪电的生命值，全部消散后移除批次。
+     * 完全不经过星轨的轨迹链与龙头追点逻辑。
+     */
     private fun advanceArc(batch: HitBatch, now: Long): Long {
-        if (batch.arcFadeStartAt >= 0) return NEXT_VSYNC
-        val fadeAt = batch.arcLastHitAt + (ARC_HOLD_MS / speedFactor).toLong()
-        if (now < fadeAt) return fadeAt
-        batch.arcFadeStartAt = fadeAt
-        batch.expireAt = fadeAt + (ARC_FADE_MS / speedFactor).toLong()
+        val bolts = batch.arcBolts ?: return NEXT_VSYNC
+        val dt = (now - batch.arcLastFrameAt).coerceAtMost(100L).toFloat()
+        batch.arcLastFrameAt = now
+        val boltIter = bolts.iterator()
+        while (boltIter.hasNext()) {
+            if (!boltIter.next().advance(dt)) boltIter.remove()
+        }
+        if (bolts.isEmpty()) batch.expireAt = now
         return NEXT_VSYNC
     }
 
@@ -1037,9 +1149,10 @@ class KeyEffectView @JvmOverloads constructor(
     }
 
     /**
-     * 以指定点为旋转轴绘制素材：龙头/闪电头可以固定在轨迹点上，身体/尾焰绕这个点摆动。
+     * 以指定点为旋转轴绘制素材的一个纵向区段（龙骨架的一节）。
      *
-     * `offsetX/offsetY` 是素材中心相对旋转轴的偏移（先按未旋转素材坐标计算）。
+     * `offsetX/offsetY` 是区段中心相对旋转轴的偏移（先按未旋转坐标计算），
+     * `srcTop/srcBottom` 是素材内绘制区段的上下边界，用于骨架分段蒙皮。
      */
     private fun drawTintedBitmapPivot(
         canvas: Canvas,
@@ -1053,6 +1166,8 @@ class KeyEffectView @JvmOverloads constructor(
         halfHeight: Float,
         color: Int,
         alpha: Int,
+        srcTop: Int = 0,
+        srcBottom: Int = bitmap.height,
         flip: Boolean = false
     ) {
         if (alpha <= 0 || halfWidth <= 0f || halfHeight <= 0f) return
@@ -1062,7 +1177,7 @@ class KeyEffectView @JvmOverloads constructor(
             cachedBitmapFilterColor = argb
         }
         bitmapPaint.alpha = 255
-        bitmapSrcRect.set(0, 0, bitmap.width, bitmap.height)
+        bitmapSrcRect.set(0, srcTop, bitmap.width, srcBottom)
         bitmapDstRect.set(
             offsetX - halfWidth,
             offsetY - halfHeight,
@@ -1078,167 +1193,92 @@ class KeyEffectView @JvmOverloads constructor(
     }
 
     /**
-     * 电弧：用「分形折线 + 随机分支」的程序化闪电算法生成动画。
-     *
-     * 主体仍然是最近四个按键的折线，但每段之间会用中点位移递归拆出多段锯齿，
-     * 再在分叉点随机长出更细的支线；绘制时分发光晕 / 主线 / 白芯三层，
-     * 并按帧轻微闪烁。不再依赖闪电位图素材，颜色跟随当前光效颜色。
+     * 电弧：借鉴网页 Canvas 闪电算法——每次落键为最近四个按键的折线
+     * 生成一批「形状固定、生命值衰减」的闪电对象，绘制时按生命值
+     * 叠四层色带（宽晕 → 提亮中层 → 白芯 → 细白芯），并随时间轻微闪烁；
+     * 分支是独立对象，衰减更快、更细更淡。颜色跟随当前光效颜色。
      */
     private fun drawArc(canvas: Canvas, batch: HitBatch, now: Long) {
-        val nodes = batch.arcNodes ?: return
-        if (nodes.size < 2) return
-
-        val fadeMs = (ARC_FADE_MS / speedFactor).toLong().coerceAtLeast(1L)
-        val fade = if (batch.arcFadeStartAt >= 0) {
-            (1f - (now - batch.arcFadeStartAt) / fadeMs.toFloat()).coerceIn(0f, 1f)
-        } else {
-            1f
-        }
-        if (fade <= 0f) return
-
+        val bolts = batch.arcBolts ?: return
+        if (bolts.isEmpty()) return
         val color = batch.tint
-        val segmentFadeMs = (ARC_SEGMENT_FADE_MS / speedFactor).toLong().coerceAtLeast(1L)
-        val flickerSeed = now / ARC_FLICKER_MS
-        for (i in 0 until nodes.size - 1) {
-            val a = nodes[i]
-            val b = nodes[i + 1]
-            val dx = b.x - a.x
-            val dy = b.y - a.y
-            val len = hypot(dx, dy)
-            if (len < MIN_ARC_SEGMENT_PX) continue
+        val baseWidth = max(2.5f, batch.keyUnit * ARC_BOLT_WIDTH_RATIO)
+        val flicker = 0.85f + 0.15f * sin(now * 0.03f)
+        for (bolt in bolts) drawLightningBolt(canvas, bolt, color, baseWidth, flicker, 1f)
+    }
 
-            val age = (now - b.at).coerceAtLeast(0L)
-            val ageFade = if (age < segmentFadeMs) 1f - age / segmentFadeMs.toFloat() else 0f
-            val flicker = 0.72f + 0.28f * sin(now * 0.02f + i * 1.7f)
-            val alpha = (255f * fade * ageFade * flicker).toInt().coerceIn(0, 255)
-            if (alpha <= 0) continue
-
-            lightningPath.reset()
-            lightningBranchPath.reset()
-            lightningPath.moveTo(a.x, a.y)
-            val rnd = Random(
-                (a.x * 31f + a.y * 57f + b.x * 101f + b.y * 197f + flickerSeed).toLong()
-            )
-            buildLightningPath(
-                lightningPath, lightningBranchPath,
-                a.x, a.y, b.x, b.y, rnd,
-                len * ARC_DISPLACEMENT_RATIO,
-                ARC_RECURSION_DEPTH,
-                ARC_BRANCH_DEPTH
-            )
-
-            // 三层发光：外圈晕、主闪电、白芯。支线更细更淡，不抢主体。
-            drawLightningPath(
-                canvas, lightningPath, color,
-                (alpha * 0.22f).toInt().coerceIn(0, 255),
-                len * ARC_GLOW_WIDTH_RATIO,
-                0f
-            )
-            drawLightningPath(
-                canvas, lightningPath, color, alpha,
-                len * ARC_MAIN_WIDTH_RATIO,
-                len * ARC_CORE_WIDTH_RATIO
-            )
-            drawLightningPath(
-                canvas, lightningBranchPath, color,
-                (alpha * 0.45f).toInt().coerceIn(0, 255),
-                len * ARC_BRANCH_WIDTH_RATIO,
-                0f
-            )
-
-            // 两端点亮一点，增强“电流落点”的感觉。
+    /** 递归绘制一条闪电及其全部支线；主闪电两端补一点电光落点。 */
+    private fun drawLightningBolt(
+        canvas: Canvas,
+        bolt: LightningBolt,
+        color: Int,
+        baseWidth: Float,
+        flicker: Float,
+        widthScale: Float
+    ) {
+        strokeBoltPath(canvas, bolt.path, color, bolt.life, flicker, baseWidth, widthScale)
+        if (widthScale == 1f && bolt.life > 0f) {
+            // 端点亮斑，增强「电流落点」的感觉
             paint.style = Paint.Style.FILL
             paint.shader = null
-            paint.color = colorAlpha(color, (alpha * 0.35f).toInt().coerceIn(0, 255))
-            canvas.drawCircle(b.x, b.y, max(1.5f, len * 0.035f), paint)
+            paint.color = colorAlpha(color, (bolt.life * flicker * 0.4f * 255f).toInt().coerceIn(0, 255))
+            val r = baseWidth * 1.2f
+            canvas.drawCircle(bolt.startX, bolt.startY, r, paint)
+            canvas.drawCircle(bolt.endX, bolt.endY, r, paint)
+        }
+        for (branch in bolt.branches) {
+            drawLightningBolt(canvas, branch, color, baseWidth, flicker, widthScale * 0.5f)
         }
     }
 
-    private fun buildLightningPath(
-        path: Path,
-        branchPath: Path,
-        ax: Float,
-        ay: Float,
-        bx: Float,
-        by: Float,
-        rnd: Random,
-        amplitude: Float,
-        depth: Int,
-        branchDepth: Int
-    ) {
-        if (depth == 0) {
-            path.lineTo(bx, by)
-            return
-        }
-        val mx = (ax + bx) * 0.5f
-        val my = (ay + by) * 0.5f
-        val dx = bx - ax
-        val dy = by - ay
-        val len = hypot(dx, dy).coerceAtLeast(1f)
-        val normalX = -dy / len
-        val normalY = dx / len
-        val jitter = (rnd.nextFloat() - 0.5f) * 2f * amplitude
-        val mx2 = mx + normalX * jitter
-        val my2 = my + normalY * jitter
-
-        buildLightningPath(
-            path, branchPath, ax, ay, mx2, my2, rnd,
-            amplitude * ARC_DECAY_RATIO, depth - 1, branchDepth
-        )
-        if (branchDepth > 0 && rnd.nextFloat() < ARC_BRANCH_CHANCE) {
-            val branchLen = len * (0.25f + 0.35f * rnd.nextFloat())
-            val branchAngle = atan2(dy.toDouble(), dx.toDouble()) +
-                (rnd.nextFloat() - 0.5f) * ARC_BRANCH_ANGLE
-            val branchX = mx2 + cos(branchAngle).toFloat() * branchLen
-            val branchY = my2 + sin(branchAngle).toFloat() * branchLen
-            branchPath.moveTo(mx2, my2)
-            buildLightningPath(
-                branchPath, branchPath, mx2, my2, branchX, branchY, rnd,
-                amplitude * 0.5f, depth - 1, branchDepth - 1
-            )
-        }
-        buildLightningPath(
-            path, branchPath, mx2, my2, bx, by, rnd,
-            amplitude * ARC_DECAY_RATIO, depth - 1, branchDepth
-        )
-    }
-
-    private fun drawLightningPath(
+    /** 按网页版闪电的四层色带描边：宽晕 → 提亮中层 → 白芯 → 细白芯 */
+    private fun strokeBoltPath(
         canvas: Canvas,
         path: Path,
         color: Int,
-        alpha: Int,
-        mainWidth: Float,
-        coreWidth: Float
+        life: Float,
+        flicker: Float,
+        baseWidth: Float,
+        widthScale: Float
     ) {
-        if (alpha <= 0f || mainWidth <= 0f) return
+        val a = (life * flicker * 255f).toInt().coerceIn(0, 255)
+        if (a <= 0) return
         strokePaint.shader = null
         strokePaint.style = Paint.Style.STROKE
         strokePaint.strokeCap = Paint.Cap.ROUND
-        strokePaint.color = colorAlpha(color, (alpha * 0.35f).toInt().coerceIn(0, 255))
-        strokePaint.strokeWidth = mainWidth * ARC_GLOW_WIDTH_RATIO
+        val pale = lightenColor(color, 0.55f)
+        // (宽度倍率, alpha 倍率)：与网页版 layers 一致
+        val paleAlpha = modulatedAlpha(pale, (a * 0.22f).toInt().coerceIn(0, 255))
+        val whiteCore = modulatedAlpha(color, (a * 0.55f).toInt().coerceIn(0, 255))
+        strokePaint.color = colorAlpha(color, (a * 0.06f).toInt().coerceIn(0, 255))
+        strokePaint.strokeWidth = baseWidth * 4f * widthScale
         canvas.drawPath(path, strokePaint)
-
-        strokePaint.color = colorAlpha(color, alpha)
-        strokePaint.strokeWidth = mainWidth
+        strokePaint.color = colorAlpha(pale, paleAlpha)
+        strokePaint.strokeWidth = baseWidth * 2f * widthScale
         canvas.drawPath(path, strokePaint)
+        strokePaint.color = colorAlpha(Color.WHITE, whiteCore)
+        strokePaint.strokeWidth = baseWidth * widthScale
+        canvas.drawPath(path, strokePaint)
+        strokePaint.color = colorAlpha(Color.WHITE, a)
+        strokePaint.strokeWidth = baseWidth * 0.45f * widthScale
+        canvas.drawPath(path, strokePaint)
+    }
 
-        if (coreWidth > 0f) {
-            strokePaint.color = colorAlpha(
-                Color.WHITE,
-                modulatedAlpha(color, (alpha * 0.9f).toInt()).coerceIn(0, 255)
-            )
-            strokePaint.strokeWidth = coreWidth
-            canvas.drawPath(path, strokePaint)
-        }
+    /** 把颜色向白色提亮 ratio（0 = 原色，1 = 全白） */
+    private fun lightenColor(color: Int, ratio: Float): Int {
+        fun mix(c: Int) = (c + (255 - c) * ratio).toInt().coerceIn(0, 255)
+        return Color.argb(255, mix(Color.red(color)), mix(Color.green(color)), mix(Color.blue(color)))
     }
 
     /**
-     * 龙游：以当前落点为龙头锚点，龙头固定不动，龙身绕锚点做轻微摆动。
+     * 龙游：骨架分段蒙皮动画。
      *
-     * 素材是竖版龙剪影，头部在上、身体向下延伸。绘制时不再绕素材中心旋转，
-     * 而是把旋转轴放在素材顶部（龙头），这样龙头的位置永远贴在轨迹点上；
-     * 再叠加一个低频 + 高频的正弦摆角，让身体像在水里摆尾一样跟着动。
+     * 把龙素材沿身体切成若干节骨头（对应关节截图上的红点），
+     * 龙头关节固定在轨迹链的当前点上，后面每节骨头按弧长依次取链上
+     * 更靠后的位置与局部切线，所以路径一弯，龙身就跟着弯曲——
+     * 像蛇一样真正「游」过按键轨迹，而不是整条硬邦邦地平移。
+     * 每节再叠加沿弧长传播的正弦摆角，越靠尾部摆幅越大。
+     * 轨迹还不长时，越界的骨头收拢在链头，像龙正从按键里钻出来。
      */
     private fun drawDragonSwim(canvas: Canvas, batch: HitBatch, now: Long) {
         val bitmap = dragonBitmap ?: return
@@ -1247,25 +1287,52 @@ class KeyEffectView @JvmOverloads constructor(
         val fade = trailFade(batch, now)
         if (fade <= 0f) return
 
-        chain.pointAt(batch.headDist, scratchHead)
-        chain.tangentAt(batch.headDist, scratchPoint)
-        val hx = scratchHead[0]
-        val hy = scratchHead[1]
-        val tx = scratchPoint[0]
-        val ty = scratchPoint[1]
-
         val destHeight = max(DRAGON_BITMAP_MIN_H, batch.keyUnit * DRAGON_BITMAP_KEY_HEIGHTS)
         val destWidth = destHeight * bitmap.width.toFloat() / bitmap.height.toFloat()
-        val baseRotation = atan2(ty.toDouble(), tx.toDouble()).toFloat() * 180f / PI_F + 90f
-        val phase = batch.headDist * DRAGON_SWAY_PHASE_RATIO
-        val swayDeg = sin(now * 0.001f * DRAGON_SWAY_SPEED_LOW + phase) * DRAGON_SWAY_DEG_LOW +
-            sin(now * 0.001f * DRAGON_SWAY_SPEED_HIGH + phase * 1.7f) * DRAGON_SWAY_DEG_HIGH
         val alpha = (255f * fade).toInt().coerceIn(0, 255)
-        drawTintedBitmapPivot(
-            canvas, bitmap, hx, hy, baseRotation + swayDeg,
-            0f, destHeight * 0.5f,
-            destWidth * 0.5f, destHeight * 0.5f, batch.tint, alpha
-        )
+
+        // 从尾骨画到头骨：后画的盖在上面，龙头永远在最上层
+        for (i in DRAGON_BONES - 1 downTo 0) {
+            // 这节骨头的关节距龙头的弧长（按关节比例表切分）
+            val boneStart = DRAGON_JOINTS[i] * destHeight
+            val d = (batch.headDist - boneStart).coerceAtLeast(0f)
+            chain.pointAt(d, scratchHead)
+            chain.tangentAt(d, scratchPoint)
+            val rotation = atan2(scratchPoint[1].toDouble(), scratchPoint[0].toDouble())
+                .toFloat() * 180f / PI_F + 90f
+            // 摆动：头部幅度小保持稳定，尾部幅度大；相位沿弧长传播，
+            // 龙往前游时波峰自然向尾端滚动
+            val swayT = i / DRAGON_BONES.toFloat()
+            val phase = d * DRAGON_SWAY_PHASE_RATIO
+            val swayDeg = sin(now * 0.001f * DRAGON_SWAY_SPEED_LOW + phase) *
+                DRAGON_SWAY_DEG_LOW * (0.25f + 0.75f * swayT) +
+                sin(now * 0.001f * DRAGON_SWAY_SPEED_HIGH + phase * 1.7f) *
+                DRAGON_SWAY_DEG_HIGH * swayT
+
+            // 素材带：按关节比例取位图的一段，两端各留一点重叠补旋转缝隙
+            val srcTopFull = DRAGON_JOINTS[i] * bitmap.height
+            val srcBottomFull = DRAGON_JOINTS[i + 1] * bitmap.height
+            val srcOverlap = (srcBottomFull - srcTopFull) * DRAGON_SEG_OVERLAP
+            val srcTop = (srcTopFull - srcOverlap).toInt().coerceAtLeast(0)
+            val srcBottom = (srcBottomFull + srcOverlap).toInt().coerceAtMost(bitmap.height)
+            val bandHeight = destHeight * (srcBottom - srcTop) / bitmap.height
+            val topOverlap = destHeight * (srcTopFull - srcTop) / bitmap.height
+
+            drawTintedBitmapPivot(
+                canvas, bitmap,
+                pivotX = scratchHead[0],
+                pivotY = scratchHead[1],
+                rotationDeg = rotation + swayDeg,
+                offsetX = 0f,
+                offsetY = bandHeight * 0.5f - topOverlap,
+                halfWidth = destWidth * 0.5f,
+                halfHeight = bandHeight * 0.5f,
+                color = batch.tint,
+                alpha = alpha,
+                srcTop = srcTop,
+                srcBottom = srcBottom
+            )
+        }
     }
 
     private fun Float.toDegrees(): Float = (this * 180f / PI_F)
@@ -1353,26 +1420,12 @@ class KeyEffectView @JvmOverloads constructor(
         private const val TRAIL_IDLE_MS = 500L
         /** trail 淡出时长 */
         private const val TRAIL_FADE_MS = 450L
-        /** 电弧：停止落键后保持一会儿，再让整条折线与逐段拖尾淡出 */
-        private const val ARC_HOLD_MS = 900L
-        private const val ARC_FADE_MS = 900L
-        private const val ARC_SEGMENT_FADE_MS = 700L
         /** 电弧折线最多连接最近四个按键；极近的重复按键视为同一点 */
         private const val MAX_ARC_NODES = 4
         private const val ARC_NODE_MIN_DIST = 8f
         private const val MIN_ARC_SEGMENT_PX = 4f
-        /** 程序化闪电：中点位移幅度、递归深度、分支与宽度比例 */
-        private const val ARC_DISPLACEMENT_RATIO = 0.18f
-        private const val ARC_DECAY_RATIO = 0.55f
-        private const val ARC_RECURSION_DEPTH = 5
-        private const val ARC_BRANCH_DEPTH = 2
-        private const val ARC_BRANCH_CHANCE = 0.55f
-        private const val ARC_BRANCH_ANGLE = 1.3f
-        private const val ARC_GLOW_WIDTH_RATIO = 0.22f
-        private const val ARC_MAIN_WIDTH_RATIO = 0.075f
-        private const val ARC_CORE_WIDTH_RATIO = 0.03f
-        private const val ARC_BRANCH_WIDTH_RATIO = 0.04f
-        private const val ARC_FLICKER_MS = 55L
+        /** 闪电主线宽度基准（占普通键宽比例），四层色带按 4/2/1/0.45 倍展开 */
+        private const val ARC_BOLT_WIDTH_RATIO = 0.05f
         /** 拖尾长度上限（普通键宽的倍数）：超过这个距离的跳跃，拖尾也不会再拉长 */
         private const val METEOR_TAIL_KEY_WIDTHS = 4f
         private const val MAX_TRAIL_SEGMENTS = 32
@@ -1383,7 +1436,15 @@ class KeyEffectView @JvmOverloads constructor(
         /** 龙素材尺寸：至少 96dp 高，常规按 4.4 个键宽放大 */
         private const val DRAGON_BITMAP_MIN_H = 96f
         private const val DRAGON_BITMAP_KEY_HEIGHTS = 4.4f
-        /** 龙头锚点固定，龙身绕锚点摆动；低频大摆 + 高频小摆更像游动 */
+        /**
+         * 龙骨架关节比例表（0 = 龙头顶，1 = 尾尖），对应关节截图上的红点：
+         * 头部一节偏大，身体与尾巴逐节变短，观感接近截图的骨架划分
+         */
+        private val DRAGON_JOINTS = floatArrayOf(0f, 0.24f, 0.44f, 0.62f, 0.80f, 1f)
+        private val DRAGON_BONES = DRAGON_JOINTS.size - 1
+        /** 相邻骨头在素材上多切一点重叠，旋转错开时不露缝 */
+        private const val DRAGON_SEG_OVERLAP = 0.35f
+        /** 龙身摆动：头部幅度小，尾部幅度大；低频大摆 + 高频小摆更像游动 */
         private const val DRAGON_SWAY_DEG_LOW = 10f
         private const val DRAGON_SWAY_DEG_HIGH = 4f
         private const val DRAGON_SWAY_SPEED_LOW = 2.1f
