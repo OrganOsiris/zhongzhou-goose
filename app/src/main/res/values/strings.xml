@@ -1270,7 +1270,6 @@
     <string name="effects_package_pinned">固定生效，不参与随机</string>
     <string name="effects_package_pin">固定（始终生效）</string>
     <string name="effects_package_unpin">取消固定</string>
-    <string name="effects_package_builtin">内置</string>
     <string name="effects_package_delete_confirm_title">删除特效包？</string>
     <string name="effects_package_delete_confirm_message">确定删除「%1$s」吗？删除后无法恢复。</string>
     <string name="effects_package_imported">已导入并启用：%1$s</string>

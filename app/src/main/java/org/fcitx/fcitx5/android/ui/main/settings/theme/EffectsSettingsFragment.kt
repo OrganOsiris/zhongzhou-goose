@@ -46,8 +46,9 @@ import java.util.Locale
  * 「随机特效 + 导入特效 + 内置特效」合并为同一个分组：随机开关在最上，
  * 下面每一行是一个特效包，右侧可直接启停 / 固定，`...` 菜单负责导出与删除。
  *
- * 落字已从旧偏好组改成内置 JSON 特效包（见 BuiltinEffects），与导入包共用列表；
+ * 落字已从旧偏好组改成 JSON 特效包，由用户自行导入，与其他包共用列表；
  * 旧的落字偏好定义保留在 ThemePrefs 中，仅在没有落字包时作为回退。
+ * 候选窗动画同样不内置：candidate.show / candidate.move / candidate.follow 各自独立导入。
  */
 class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
 
@@ -319,7 +320,6 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
     }
 
     private fun createPackagePreference(ctx: Context, pkg: EffectPackage): Preference {
-        val builtin = EffectStore.isBuiltin(pkg.id)
         return object : Preference(ctx) {
             override fun onBindViewHolder(holder: PreferenceViewHolder) {
                 super.onBindViewHolder(holder)
@@ -338,7 +338,7 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
                     if (checked) switchView.isChecked = true
                     summary = packageSummary(ctx, pkg)
                 }
-                moreView.setOnClickListener { anchor -> showPackageMenu(anchor, pkg, builtin) }
+                moreView.setOnClickListener { anchor -> showPackageMenu(anchor, pkg) }
             }
         }.apply {
             key = "effect_package_${pkg.id}"
@@ -358,10 +358,6 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
             append(" · ")
             append(getString(R.string.effects_package_pinned))
         }
-        if (EffectStore.isBuiltin(pkg.id)) {
-            append(" · ")
-            append(getString(R.string.effects_package_builtin))
-        }
     }
 
     private fun eventSummary(pkg: EffectPackage): String =
@@ -375,13 +371,13 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
             }
         }
 
-    private fun showPackageMenu(anchor: View, pkg: EffectPackage, builtin: Boolean) {
+    private fun showPackageMenu(anchor: View, pkg: EffectPackage) {
         val ctx = context ?: return
         val pinned = EffectStore.isPinned(ctx, pkg.id)
         PopupMenu(ctx, anchor).apply {
             menu.add(0, MENU_PIN, 0, if (pinned) R.string.effects_package_unpin else R.string.effects_package_pin)
             menu.add(0, MENU_EXPORT, 0, R.string.effects_package_export)
-            if (!builtin) menu.add(0, MENU_DELETE, 0, R.string.effects_package_delete)
+            menu.add(0, MENU_DELETE, 0, R.string.effects_package_delete)
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     MENU_PIN -> {

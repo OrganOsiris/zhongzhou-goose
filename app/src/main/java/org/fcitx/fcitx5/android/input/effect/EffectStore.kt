@@ -9,17 +9,15 @@ import java.io.File
 
 /**
  * 特效包存储：用户导入的 JSON 特效包放在应用私有目录，启用状态保存在 SharedPreferences。
- * 内置特效暂不提供，所有特效均通过 `*.fx.json` 导入。
+ * 不内置任何特效：所有特效（按键、候选窗、落字等）都由用户自行导入 `*.fx.json`。
  */
 object EffectStore {
     private const val PREFS_NAME = "effect_packages"
     private const val KEY_ENABLED = "enabled_ids"
     private const val KEY_PINNED = "pinned_ids"
-    private const val KEY_BUILTIN_MIGRATED = "builtin_defaults_migrated"
     private const val DIR_NAME = "effect_packages"
 
-    /** file 为 null 表示随 APK 分发的内置包，不可删除。 */
-    private data class Entry(val file: File?, val raw: String, val pkg: EffectPackage)
+    private data class Entry(val file: File, val raw: String, val pkg: EffectPackage)
 
     private val lock = Any()
     private var loadedApp: Context? = null
@@ -40,26 +38,8 @@ object EffectStore {
         }
     }
 
-    /** 老用户原本没有内置包这个概念，首次加载时把应默认开启的内置包补进启用集合。 */
-    private fun ensureBuiltinDefaults(context: Context) {
-        val p = prefs(context)
-        if (p.getBoolean(KEY_BUILTIN_MIGRATED, false)) return
-        val current = (p.getStringSet(KEY_ENABLED, emptySet()) ?: emptySet()).toMutableSet()
-        current.addAll(BuiltinEffects.DEFAULT_ENABLED_IDS)
-        p.edit()
-            .putStringSet(KEY_ENABLED, current)
-            .putBoolean(KEY_BUILTIN_MIGRATED, true)
-            .apply()
-    }
-
     private fun loadLocked(context: Context) {
-        ensureBuiltinDefaults(context)
-        // 先放内置包；若用户导入了同 id 的包，下面的文件循环会覆盖它。
         val map = LinkedHashMap<String, Entry>()
-        for ((id, json) in BuiltinEffects.all) {
-            val pkg = BuiltinEffects.parsed[id] ?: continue
-            map[id] = Entry(null, json, pkg)
-        }
         val files = dir(context).listFiles { f -> f.isFile && f.name.endsWith(".json") }
             ?.sortedBy { it.name } ?: emptyList()
         for (file in files) {
@@ -122,9 +102,6 @@ object EffectStore {
         editor.putStringSet(KEY_ENABLED, current).apply()
     }
 
-    /** 是否为随 APK 分发的内置包（内置包不可删除，但可以导出）。 */
-    fun isBuiltin(id: String): Boolean = id in BuiltinEffects.all
-
     fun isPinned(context: Context, id: String): Boolean {
         ensureLoaded(context)
         return prefs(context).getStringSet(KEY_PINNED, emptySet())?.contains(id) == true
@@ -185,17 +162,10 @@ object EffectStore {
     }
 
     fun delete(context: Context, id: String) {
-        if (isBuiltin(id)) return
         ensureLoaded(context)
         synchronized(lock) {
             entries[id]?.file?.delete()
-            entries = entries.toMutableMap().apply {
-                remove(id)
-                // 若用户导入的包覆盖了内置包，删掉文件后让内置版本重新出现。
-                BuiltinEffects.parsed[id]?.let { builtin ->
-                    put(id, Entry(null, BuiltinEffects.all.getValue(id), builtin))
-                }
-            }
+            entries = entries.toMutableMap().apply { remove(id) }
         }
         setEnabled(context, id, false)
         setPinned(context, id, false)
