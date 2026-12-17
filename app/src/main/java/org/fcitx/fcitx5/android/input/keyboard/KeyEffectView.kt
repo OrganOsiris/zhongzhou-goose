@@ -25,6 +25,20 @@ import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.View
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.input.effect.ActiveArcState
+import org.fcitx.fcitx5.android.input.effect.ActiveParticleState
+import org.fcitx.fcitx5.android.input.effect.ActiveTrailState
+import org.fcitx.fcitx5.android.input.effect.ArcEffectRenderer
+import org.fcitx.fcitx5.android.input.effect.ArcRuleSpec
+import org.fcitx.fcitx5.android.input.effect.EffectRuleSpec
+import org.fcitx.fcitx5.android.input.effect.EffectStore
+import org.fcitx.fcitx5.android.input.effect.EffectTrailChain
+import org.fcitx.fcitx5.android.input.effect.LandedRuleSpec
+import org.fcitx.fcitx5.android.input.effect.ParticleEffectRenderer
+import org.fcitx.fcitx5.android.input.effect.ParticleRuleSpec
+import org.fcitx.fcitx5.android.input.effect.TrailEffectRenderer
+import org.fcitx.fcitx5.android.input.effect.TrailRuleSpec
+import org.fcitx.fcitx5.android.input.effect.buildEffectCurve
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -350,7 +364,9 @@ private data class LandedParticle(
 private data class LandedBatch(
     val particles: List<LandedParticle>,
     val bornAt: Long,
-    val durationMs: Long
+    val durationMs: Long,
+    val fadeIn: Float = 0.15f,
+    val grow: Float = 0.18f
 )
 
 class KeyEffectView @JvmOverloads constructor(
@@ -391,6 +407,15 @@ class KeyEffectView @JvmOverloads constructor(
 
     private val batches = ArrayDeque<HitBatch>()
     private val landedBatches = ArrayDeque<LandedBatch>()
+    /** 由导入的 JSON 特效包驱动的轨迹特效实例（龙游等）。 */
+    private val effectTrails = ArrayList<ActiveTrailState>()
+    private val trailRenderer = TrailEffectRenderer()
+    private val effectParticles = ArrayList<ActiveParticleState>()
+    private val particleRenderer = ParticleEffectRenderer()
+    private val effectArcs = ArrayList<ActiveArcState>()
+    private val arcRenderer = ArcEffectRenderer()
+    private val packageRandom = Random.Default
+    private var randomEffectEnabled = false
     private var scheduledFrameAt = NO_FRAME
     private var speedFactor = 1.0f
     private var density = 1.0f
@@ -423,6 +448,12 @@ class KeyEffectView @JvmOverloads constructor(
     var landedAllowAlpha: Boolean = true    // 英文字母/数字
     var landedAllowSymbol: Boolean = true   // 符号/标点/各类特殊字符
 
+    /**
+     * 当前生效的 JSON 落字规则。非空时优先于上面的旧偏好字段，
+     * 这样内置落字包和用户导入的落字包都能用同一套参数驱动绘制。
+     */
+    var landedRule: LandedRuleSpec? = null
+
     /** 特效主色，跟随主题强调色。 */
     var accentColor: Int = Color.WHITE
 
@@ -436,16 +467,34 @@ class KeyEffectView @JvmOverloads constructor(
         density = factor.coerceIn(0.3f, 2f)
     }
 
+    /** 「随机使用特效」开关：每次按键从已启用的特效包中随机抽一个。 */
+    fun setRandomEffectEnabled(enabled: Boolean) {
+        randomEffectEnabled = enabled
+    }
+
     /**
      * 按键触发入口。坐标是相对本 View 的按键中心点。
      */
     fun onKeyHit(centerX: Float, centerY: Float, keyWidth: Float, keyHeight: Float) {
-        if (style == KeyEffectStyle.OFF || Color.alpha(accentColor) == 0) return
-        val effective = if (style == KeyEffectStyle.RANDOM) {
-            KeyEffectStyle.randomDrawable()
+        if (Color.alpha(accentColor) == 0) return
+        // 固定包永远生效；随机模式只从「启用且未固定」的包里抽一组。
+        val pinnedRules = EffectStore.pinnedKeyVisualRules(context)
+        val groups = if (randomEffectEnabled) {
+            EffectStore.randomKeyVisualRuleGroups(context)
         } else {
-            style
+            EffectStore.keyVisualRuleGroups(context)
         }
+        val rules = if (randomEffectEnabled) {
+            pinnedRules + groups.getOrNull(packageRandom.nextInt(groups.size.coerceAtLeast(1))).orEmpty()
+        } else {
+            groups.flatten()
+        }
+        if (rules.isNotEmpty()) {
+            handlePackageKeyHit(rules, centerX, centerY, keyWidth, keyHeight, SystemClock.uptimeMillis())
+            return
+        }
+        if (style == KeyEffectStyle.OFF) return
+        val effective = style
         val now = SystemClock.uptimeMillis()
         // 电弧不再沿用星轨轨迹链：只记最近四个按键，按折线连起来后整体淡出。
         if (effective == KeyEffectStyle.ARC) {
@@ -572,6 +621,153 @@ class KeyEffectView @JvmOverloads constructor(
         }
         if (bolts.isEmpty()) batch.expireAt = now
         return NEXT_VSYNC
+    }
+
+    /**
+     * 数据驱动特效包的按键处理：支持 particle（粒子）、trail（轨迹龙游/星轨）、arc（电弧）。
+     * 每种规则独立维护状态，参数全部来自 JSON。
+     */
+    private fun handlePackageKeyHit(
+        rules: List<EffectRuleSpec>,
+        centerX: Float,
+        centerY: Float,
+        keyWidth: Float,
+        keyHeight: Float,
+        now: Long
+    ) {
+        val scale = max(keyWidth, keyHeight)
+        var needFrame = false
+        // 粒子特效不依赖前一次落点，先处理，保证首键也有反馈
+        for (rule in rules) {
+            if (rule is ParticleRuleSpec) {
+                val state = particleRenderer.spawn(
+                    rule, centerX, centerY, keyWidth, keyHeight,
+                    accentColor, now, speedFactor, density
+                )
+                effectParticles.add(state)
+                if (effectParticles.size > 24) effectParticles.removeAt(0)
+                needFrame = true
+            }
+        }
+        if (lastHitX.isNaN()) {
+            recordHitPoint(centerX, centerY)
+            for (rule in rules) {
+                if (rule is ArcRuleSpec) addPackageArcHit(rule, centerX, centerY, keyWidth, keyHeight, now)
+            }
+            if (needFrame) scheduleFrame()
+            return
+        }
+        val keyUnit = trailKeyUnit(keyWidth, keyHeight)
+        for (rule in rules) {
+            when (rule) {
+                is ArcRuleSpec -> {
+                    addPackageArcHit(rule, centerX, centerY, keyWidth, keyHeight, now)
+                    needFrame = true
+                }
+                is TrailRuleSpec -> {
+                    val motion = rule.motion
+                    val existing = effectTrails.lastOrNull { it.rule === rule }
+                    val refX = existing?.lastX ?: lastHitX
+                    val refY = existing?.lastY ?: lastHitY
+                    val dx = centerX - refX
+                    val dy = centerY - refY
+                    if (dx * dx + dy * dy < motion.minSegmentPx * motion.minSegmentPx) {
+                        if (existing != null && existing.reachEndAt >= 0) {
+                            val wasFading = existing.fadeStartAt >= 0
+                            existing.revive(now)
+                            if (wasFading) needFrame = true
+                        }
+                        continue
+                    }
+                    if (existing != null) {
+                        val seg = buildEffectCurve(
+                            existing.trailPrevX, existing.trailPrevY,
+                            existing.lastX, existing.lastY,
+                            centerX, centerY,
+                            motion.curveSamples, motion.curveControl
+                        )
+                        existing.appendSegment(seg, now, speedFactor, keyUnit, centerX, centerY)
+                        existing.tint = accentColor
+                        val tail = (existing.headDist - existing.keyUnit * motion.maxTailKeyUnits)
+                            .coerceAtLeast(0f)
+                        val (discarded, offset) = existing.chain.trimHistory(tail, motion.maxSegments)
+                        if (discarded > 0) {
+                            val n = min(discarded, existing.segPlanStart.size)
+                            existing.segPlanStart.subList(0, n).clear()
+                            existing.segPlanDur.subList(0, n).clear()
+                            existing.headDist = (existing.headDist - offset).coerceAtLeast(0f)
+                        }
+                        if (existing.reachEndAt >= 0) existing.lastMoveAt = now
+                        existing.reachEndAt = -1L
+                        existing.fadeStartAt = -1L
+                        existing.expireAt = Long.MAX_VALUE
+                        needFrame = true
+                    } else {
+                        val originX = lastHitX
+                        val originY = lastHitY
+                        val prevX = if (prevHitX.isNaN()) originX else prevHitX
+                        val prevY = if (prevHitY.isNaN()) originY else prevHitY
+                        val seg = buildEffectCurve(
+                            prevX, prevY, originX, originY,
+                            centerX, centerY,
+                            motion.curveSamples, motion.curveControl
+                        )
+                        val chain = EffectTrailChain().also { it.append(seg) }
+                        val state = ActiveTrailState(
+                            rule = rule,
+                            bornAt = now,
+                            keyUnit = keyUnit,
+                            chain = chain,
+                            tint = accentColor,
+                            particleSize = scale * rule.body.sizeFactor,
+                            lastX = centerX,
+                            lastY = centerY,
+                            trailPrevX = originX,
+                            trailPrevY = originY
+                        )
+                        state.segPlanStart.add(now + motion.startDelayMs)
+                        state.segPlanDur.add(motion.travelMs / speedFactor.coerceAtLeast(0.1f))
+                        effectTrails.add(state)
+                        if (effectTrails.size > 8) effectTrails.removeAt(0)
+                        needFrame = true
+                    }
+                }
+                else -> Unit
+            }
+        }
+        recordHitPoint(centerX, centerY)
+        if (needFrame) scheduleFrame()
+    }
+
+    private fun addPackageArcHit(
+        rule: ArcRuleSpec,
+        centerX: Float,
+        centerY: Float,
+        keyWidth: Float,
+        keyHeight: Float,
+        now: Long
+    ) {
+        val keyUnit = trailKeyUnit(keyWidth, keyHeight)
+        var state = effectArcs.lastOrNull { it.rule === rule }
+        if (state == null) {
+            state = ActiveArcState(rule, keyUnit, accentColor, now)
+            effectArcs.add(state)
+            if (effectArcs.size > 4) effectArcs.removeAt(0)
+        }
+        state.keyUnit = keyUnit
+        state.tint = accentColor
+        state.lastFrameAt = now
+        state.expireAt = Long.MAX_VALUE
+        val px = lastHitX
+        val py = lastHitY
+        if (!px.isNaN() && hypot(centerX - px, centerY - py) >= rule.nodeMinDistPx) {
+            arcRenderer.addBolt(
+                state, px, py, centerX, centerY,
+                Random(now.toInt() xor centerX.toInt() xor centerY.toInt())
+            )
+        } else if (!px.isNaN()) {
+            for (b in state.bolts) b.revive()
+        }
     }
 
     /**
@@ -712,26 +908,87 @@ class KeyEffectView @JvmOverloads constructor(
         val glyphs = landedGlyphs(text)
         if (glyphs.isEmpty()) return
         val now = SystemClock.uptimeMillis()
-        val sp = landedSpeedFactor.coerceIn(0.3f, 3f)
-        val life = (LANDED_LIFE_MS / sp).toLong()
         val r = Random(now.toInt() xor glyphs.first().hashCode())
         val kbH = height.toFloat()
-        val size = (kbH * 0.11f * landedSizeFactor.coerceIn(0.4f, 2f)).coerceIn(20f, 160f)
-        val originY = kbH * 0.55f
-        val originX = width * 0.5f
-        val spreadX = width * 0.34f
-        val travel = kbH * 0.55f
+        val kbW = width.toFloat()
+        val rule = landedRule
+
+        // JSON 规则与旧偏好共用同一套绘制，只是参数来源不同。
+        val life: Long
+        val size: Float
+        val originX: Float
+        val originY: Float
+        val spreadX: Float
+        val jitterY: Float
+        val travel: Float
+        val speedMin: Float
+        val speedMax: Float
+        val jitterFactor: Float
+        val sizeMin: Float
+        val sizeMax: Float
+        val angleRange: Float
+        val spinRange: Float
+        val fadeIn: Float
+        val grow: Float
+        val direction: LandedDirection
+        if (rule != null) {
+            val sp = rule.speedFactor.coerceIn(0.3f, 3f)
+            life = (rule.durationMs / sp).toLong().coerceAtLeast(1L)
+            val lo = minOf(rule.minFontPx, rule.maxFontPx)
+            val hi = maxOf(rule.minFontPx, rule.maxFontPx)
+            size = (kbH * rule.baseFontOfHeight).coerceIn(lo, hi)
+            originX = kbW * rule.originXFactor
+            originY = kbH * rule.originYFactor
+            spreadX = kbW * rule.spreadXFactor
+            jitterY = kbH * rule.jitterYFactor
+            travel = kbH * rule.travelFactor
+            speedMin = rule.speedMin
+            speedMax = rule.speedMax
+            jitterFactor = rule.jitterFactor
+            sizeMin = rule.sizeMin
+            sizeMax = rule.sizeMax
+            angleRange = rule.angleRangeRad
+            spinRange = rule.spinRange
+            fadeIn = rule.fadeInT
+            grow = rule.grow
+            direction = when (rule.direction) {
+                "down" -> LandedDirection.DOWN
+                "left" -> LandedDirection.LEFT
+                "right" -> LandedDirection.RIGHT
+                else -> LandedDirection.UP
+            }
+        } else {
+            val sp = landedSpeedFactor.coerceIn(0.3f, 3f)
+            life = (LANDED_LIFE_MS / sp).toLong()
+            size = (kbH * 0.11f * landedSizeFactor.coerceIn(0.4f, 2f)).coerceIn(20f, 160f)
+            originX = kbW * 0.5f
+            originY = kbH * 0.55f
+            spreadX = kbW * 0.34f
+            jitterY = kbH * 0.10f
+            travel = kbH * 0.55f
+            speedMin = 0.7f
+            speedMax = 1.2f
+            jitterFactor = 0.42f
+            sizeMin = 0.85f
+            sizeMax = 1.15f
+            angleRange = 0.5f
+            spinRange = 0.02f
+            fadeIn = 0.15f
+            grow = 0.18f
+            direction = landedDirection
+        }
 
         val particles = glyphs.map { glyph ->
             val baseX = originX + (r.nextFloat() - 0.5f) * spreadX
-            val baseY = originY + (r.nextFloat() - 0.5f) * kbH * 0.10f
+            val baseY = originY + (r.nextFloat() - 0.5f) * jitterY
             // 沿主方向给速度，垂直方向加一点随机抖动，形成自然飘散。
-            val jitter = (r.nextFloat() - 0.5f) * travel * 0.42f
-            val (vx, vy) = when (landedDirection) {
-                LandedDirection.UP -> jitter to -travel * (0.7f + r.nextFloat() * 0.5f)
-                LandedDirection.DOWN -> jitter to travel * (0.7f + r.nextFloat() * 0.5f)
-                LandedDirection.LEFT -> -travel * (0.7f + r.nextFloat() * 0.5f) to jitter
-                LandedDirection.RIGHT -> travel * (0.7f + r.nextFloat() * 0.5f) to jitter
+            val jitter = (r.nextFloat() - 0.5f) * travel * jitterFactor
+            val speed = speedMin + r.nextFloat() * (speedMax - speedMin).coerceAtLeast(0f)
+            val (vx, vy) = when (direction) {
+                LandedDirection.UP -> jitter to -travel * speed
+                LandedDirection.DOWN -> jitter to travel * speed
+                LandedDirection.LEFT -> -travel * speed to jitter
+                LandedDirection.RIGHT -> travel * speed to jitter
             }
             LandedParticle(
                 glyph = glyph,
@@ -739,13 +996,13 @@ class KeyEffectView @JvmOverloads constructor(
                 y = baseY,
                 vx = vx,
                 vy = vy,
-                size = size * (0.85f + r.nextFloat() * 0.3f),
-                angle = (r.nextFloat() - 0.5f) * 0.5f,
-                spin = (r.nextFloat() - 0.5f) * 0.02f,
+                size = size * (sizeMin + r.nextFloat() * (sizeMax - sizeMin).coerceAtLeast(0f)),
+                angle = (r.nextFloat() - 0.5f) * angleRange,
+                spin = (r.nextFloat() - 0.5f) * spinRange,
                 color = accentColor
             )
         }
-        landedBatches.addLast(LandedBatch(particles, now, life))
+        landedBatches.addLast(LandedBatch(particles, now, life, fadeIn, grow))
         if (landedBatches.size > MAX_LANDED_BATCHES) landedBatches.removeFirst()
         scheduleFrame()
     }
@@ -843,7 +1100,7 @@ class KeyEffectView @JvmOverloads constructor(
                 listOf(p(cx, cy, 0f, 0f, scale * 0.16f))
             }
 
-            KeyEffectStyle.ARC, KeyEffectStyle.OFF, KeyEffectStyle.RANDOM -> emptyList()
+            KeyEffectStyle.ARC, KeyEffectStyle.OFF -> emptyList()
         }
     }
 
@@ -875,6 +1132,24 @@ class KeyEffectView @JvmOverloads constructor(
         while (landedIter.hasNext()) {
             val batch = landedIter.next()
             if (now - batch.bornAt >= batch.durationMs) landedIter.remove() else nextFrame = NEXT_VSYNC
+        }
+        val trailIter = effectTrails.iterator()
+        while (trailIter.hasNext()) {
+            val state = trailIter.next()
+            val next = state.advance(now, speedFactor)
+            if (now >= state.expireAt) trailIter.remove() else nextFrame = minOf(nextFrame, next)
+        }
+        val particleIter = effectParticles.iterator()
+        while (particleIter.hasNext()) {
+            val state = particleIter.next()
+            if (now - state.bornAt >= state.durationMs) particleIter.remove()
+            else nextFrame = NEXT_VSYNC
+        }
+        val arcIter = effectArcs.iterator()
+        while (arcIter.hasNext()) {
+            val state = arcIter.next()
+            val next = arcRenderer.advance(state, now)
+            if (now >= state.expireAt) arcIter.remove() else nextFrame = minOf(nextFrame, next)
         }
         if (nextFrame != NO_FRAME) {
             visibility = VISIBLE
@@ -972,6 +1247,15 @@ class KeyEffectView @JvmOverloads constructor(
             val t = (elapsed.toFloat() / batch.durationMs).coerceIn(0f, 1f)
             drawLanded(canvas, batch, t)
         }
+        for (state in effectTrails) {
+            trailRenderer.draw(canvas, state, state.tint, now)
+        }
+        for (state in effectParticles) {
+            particleRenderer.draw(canvas, state, now, height.toFloat())
+        }
+        for (state in effectArcs) {
+            arcRenderer.draw(canvas, state, now)
+        }
     }
 
     /**
@@ -981,17 +1265,18 @@ class KeyEffectView @JvmOverloads constructor(
     private fun drawLanded(canvas: Canvas, batch: LandedBatch, t: Float) {
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
-        // 0~0.15 淡入，0.15~1 淡出
-        val alpha = if (t < 0.15f) {
-            (t / 0.15f * 255f).toInt()
+        // 前段淡入、后段淡出；时长比例由落字 JSON 的 fade.in 提供
+        val fadeIn = batch.fadeIn.coerceIn(0.01f, 0.9f)
+        val alpha = if (t < fadeIn) {
+            (t / fadeIn * 255f).toInt()
         } else {
-            ((1f - (t - 0.15f) / 0.85f) * 255f).toInt()
+            ((1f - (t - fadeIn) / (1f - fadeIn)) * 255f).toInt()
         }.coerceIn(0, 255)
         val ease = 1f - (1f - t) * (1f - t)
         for (p in batch.particles) {
             val x = p.x + p.vx * ease
             val y = p.y + p.vy * ease
-            paint.textSize = p.size * (1f + t * 0.18f)
+            paint.textSize = p.size * (1f + t * batch.grow.coerceIn(0f, 1f))
             paint.color = colorAlpha(p.color, alpha)
             canvas.save()
             canvas.translate(x, y)
@@ -1753,16 +2038,22 @@ class KeyEffectView @JvmOverloads constructor(
     private enum class CharCategory { None, Han, Alpha, Symbol }
 
     private fun landedGlyphs(text: String): List<String> {
-        val glyphs = ArrayList<String>(MAX_LANDED_GLYPHS)
+        val rule = landedRule
+        val maxGlyphs = rule?.maxGlyphs ?: MAX_LANDED_GLYPHS
+        val maxScan = rule?.maxScan ?: MAX_LANDED_SCAN
+        val allowHan = rule?.allowHan ?: landedAllowHan
+        val allowAlpha = rule?.allowAlpha ?: landedAllowAlpha
+        val allowSymbol = rule?.allowSymbol ?: landedAllowSymbol
+        val glyphs = ArrayList<String>(maxGlyphs.coerceAtMost(MAX_LANDED_GLYPHS))
         var start = 0
         var scanned = 0
-        while (start < text.length && scanned < MAX_LANDED_SCAN && glyphs.size < MAX_LANDED_GLYPHS) {
+        while (start < text.length && scanned < maxScan && glyphs.size < maxGlyphs) {
             val codePoint = Character.codePointAt(text, start)
             val end = start + Character.charCount(codePoint)
             val allowed = when (classifyChar(codePoint)) {
-                CharCategory.Han -> landedAllowHan
-                CharCategory.Alpha -> landedAllowAlpha
-                CharCategory.Symbol -> landedAllowSymbol
+                CharCategory.Han -> allowHan
+                CharCategory.Alpha -> allowAlpha
+                CharCategory.Symbol -> allowSymbol
                 CharCategory.None -> false
             }
             if (allowed) glyphs.add(text.substring(start, end))
@@ -1802,6 +2093,9 @@ class KeyEffectView @JvmOverloads constructor(
         }
         batches.clear()
         landedBatches.clear()
+        effectTrails.clear()
+        effectParticles.clear()
+        effectArcs.clear()
         lastHitX = Float.NaN
         lastHitY = Float.NaN
         prevHitX = Float.NaN

@@ -17,8 +17,8 @@ object Versions {
     const val defaultBuildTools = "36.1.0"
 
     // NOTE: increase this value to bump version code
-    const val baseVersionCode = 17
-    const val baseVersionName = "0.1.7"
+    const val baseVersionCode = 11
+    const val baseVersionName = "0.1.3"
 
     // 本地方案已合入的上游官方基线，下次追更时以此 commit 为 diff 起点。
     // 官方仓库：https://github.com/SandyYuR/Zhongzhou-Goose（分支 Zhongzhou-Goose）

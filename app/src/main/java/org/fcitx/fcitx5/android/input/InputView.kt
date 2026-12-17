@@ -58,6 +58,7 @@ import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.effect.EffectStore
 import com.google.android.flexbox.FlexboxLayout
 import com.google.android.flexbox.FlexWrap
 import org.fcitx.fcitx5.android.input.bar.ContinuousCornerGeometry
@@ -3171,9 +3172,9 @@ class InputView(
     internal fun showKeyEffect(key: KeyView) {
         if (!key.isAttachedToWindow || !windowManager.view.isShown || !service.canShowTypingEffects()) return
         val prefs = ThemeManager.prefs
-        val style = prefs.keyEffectStyle.getValue()
-        if (style == KeyEffectStyle.OFF || keyEffects.width == 0 || keyEffects.height == 0) return
-        keyEffects.style = style
+        if (keyEffects.width == 0 || keyEffects.height == 0) return
+        keyEffects.style = KeyEffectStyle.OFF
+        keyEffects.setRandomEffectEnabled(prefs.keyEffectRandomEnabled.getValue())
         keyEffects.setSpeed(prefs.keyEffectSpeed.getValue() / 100f)
         keyEffects.setDensity(prefs.keyEffectDensity.getValue() / 100f)
         keyEffects.accentColor = typingEffectColor()
@@ -3189,13 +3190,18 @@ class InputView(
 
     internal fun showLandedEffect(text: String) {
         if (!windowManager.view.isShown) return
-        val prefs = ThemeManager.prefs
-        keyEffects.landedDirection = prefs.landedEffectDirection.getValue()
-        keyEffects.landedSizeFactor = prefs.landedEffectSize.getValue() / 100f
-        keyEffects.landedSpeedFactor = prefs.landedEffectSpeed.getValue() / 100f
-        keyEffects.landedAllowHan = prefs.landedAllowHan.getValue()
-        keyEffects.landedAllowAlpha = prefs.landedAllowAlpha.getValue()
-        keyEffects.landedAllowSymbol = prefs.landedAllowSymbol.getValue()
+        // 落字已并入 JSON 特效体系：启用的落字包提供参数；没有包时回退到旧偏好。
+        val rule = EffectStore.landedRule(context)
+        keyEffects.landedRule = rule
+        if (rule == null) {
+            val prefs = ThemeManager.prefs
+            keyEffects.landedDirection = prefs.landedEffectDirection.getValue()
+            keyEffects.landedSizeFactor = prefs.landedEffectSize.getValue() / 100f
+            keyEffects.landedSpeedFactor = prefs.landedEffectSpeed.getValue() / 100f
+            keyEffects.landedAllowHan = prefs.landedAllowHan.getValue()
+            keyEffects.landedAllowAlpha = prefs.landedAllowAlpha.getValue()
+            keyEffects.landedAllowSymbol = prefs.landedAllowSymbol.getValue()
+        }
         keyEffects.accentColor = typingEffectColor()
         keyEffects.onCommitText(text)
     }

@@ -29,12 +29,11 @@ enum class KeyEffectStyle(
     METEOR(R.string.key_effect_meteor),
     DRAGON(R.string.key_effect_dragon),
     /** 电弧：复用星轨的跨按键轨迹链，画成会弯折的锯齿闪电，停留比星轨更久。 */
-    ARC(R.string.key_effect_arc),
-    RANDOM(R.string.key_effect_random);
+    ARC(R.string.key_effect_arc);
 
     companion object {
-        /** 随机时从真正会产生绘制效果的模式里挑，排除 OFF / RANDOM。 */
-        private val drawableStyles = entries.filter { it != OFF && it != RANDOM }
+        /** 随机时从真正会产生绘制效果的模式里挑，排除 OFF。 */
+        private val drawableStyles = entries.filter { it != OFF }
 
         fun randomDrawable(): KeyEffectStyle = drawableStyles.random()
     }

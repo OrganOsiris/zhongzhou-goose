@@ -162,15 +162,8 @@ abstract class KeyView(
         val prefs = ThemeManager.prefs
         bordered = prefs.keyBorder.getValue()
         borderStroke = prefs.keyBorderStroke.getValue()
-        if (prefs.keyJellyEnabled.getValue()) {
-            jellyEffect = KeyJellyEffect(
-                view = this,
-                amplitude = prefs.keyJellyScale.getValue() / 100f,
-                durationMs = prefs.keyJellyDuration.getValue().toLong(),
-                maxTiltDeg = prefs.keyJellyTilt.getValue().toFloat(),
-                bgSquash = prefs.keyJellyBgSquash.getValue() / 100f
-            )
-        }
+        // 果冻形变由导入的 JSON 特效包提供；没有启用规则时 start() 直接返回。
+        jellyEffect = KeyJellyEffect(this)
         radius = dp(prefs.keyRadius.getValue().toFloat())
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val hMarginPref =
@@ -721,7 +714,6 @@ abstract class KeyView(
         val effect = jellyEffect ?: return
         if (isEnabled && !AppPrefs.getInstance().advanced.disableAnimation.getValue()) effect.start(x, y)
     }
-
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> if (isEnabled && !statisticsTouchActive) {

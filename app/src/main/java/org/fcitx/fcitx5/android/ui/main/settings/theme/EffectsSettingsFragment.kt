@@ -4,16 +4,23 @@
  */
 package org.fcitx.fcitx5.android.ui.main.settings.theme
 
+import android.content.Context
 import android.graphics.Color
 import android.os.Bundle
+import android.view.View
+import android.widget.CompoundButton
 import android.widget.ScrollView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.PopupMenu
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceGroup
 import androidx.preference.PreferenceScreen
+import androidx.preference.PreferenceViewHolder
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
@@ -23,17 +30,24 @@ import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceUi
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceVisibilityEvaluator
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.effect.EffectPackage
+import org.fcitx.fcitx5.android.input.effect.EffectStore
+import org.fcitx.fcitx5.android.input.effect.FollowRuleSpec
+import org.fcitx.fcitx5.android.input.effect.LandedRuleSpec
+import org.fcitx.fcitx5.android.input.effect.ToolbarRuleSpec
+import org.fcitx.fcitx5.android.input.effect.TransformRuleSpec
+import org.fcitx.fcitx5.android.input.effect.TrailRuleSpec
 import java.util.Locale
 
 /**
  * 特效动画。
  *
  * 作为「主题」页的第三个标签内嵌使用（标签文本见 `R.string.effects_title`）。
- * 原先这些项混在「键盘样式」「候选窗口」「工具栏」几处的最底部，改动画要挨个页面找；
- * 独立成标签后与皮肤、按键样式并列，互不挤占高度。
+ * 「随机特效 + 导入特效 + 内置特效」合并为同一个分组：随机开关在最上，
+ * 下面每一行是一个特效包，右侧可直接启停 / 固定，`...` 菜单负责导出与删除。
  *
- * 这里同时编辑三个偏好提供者（主题、候选窗、键盘）——动画本身跨这几个域，
- * 按「效果」而不是「数据归属」归类比按 provider 拆页更符合用户的找法。
+ * 落字已从旧偏好组改成内置 JSON 特效包（见 BuiltinEffects），与导入包共用列表；
+ * 旧的落字偏好定义保留在 ThemePrefs 中，仅在没有落字包时作为回退。
  */
 class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
 
@@ -47,10 +61,55 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
     )
     private val extraEvaluators = mutableListOf<ManagedPreferenceVisibilityEvaluator>()
 
+    private var packagesCategory: PreferenceCategory? = null
+    private var pendingExportName = "effect.fx.json"
+    private var pendingExportContent = ""
+
+    private val importLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val ctx = context ?: return@registerForActivityResult
+        val text = try {
+            ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        } catch (_: Exception) {
+            null
+        }
+        if (text.isNullOrBlank()) {
+            Toast.makeText(ctx, R.string.effects_package_import_failed_read, Toast.LENGTH_LONG).show()
+            return@registerForActivityResult
+        }
+        try {
+            val pkg = EffectStore.importJson(ctx, text)
+            Toast.makeText(ctx, getString(R.string.effects_package_imported, pkg.name), Toast.LENGTH_SHORT).show()
+            rebuildPackages()
+        } catch (e: Exception) {
+            Toast.makeText(
+                ctx,
+                getString(R.string.effects_package_import_failed, e.message ?: ""),
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private val exportLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val ctx = context ?: return@registerForActivityResult
+        try {
+            ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(pendingExportContent.toByteArray(Charsets.UTF_8))
+            }
+            Toast.makeText(ctx, getString(R.string.effects_package_exported, pendingExportName), Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(ctx, R.string.effects_package_export_failed, Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         super.onCreatePreferences(savedInstanceState, rootKey)
-        // 基类的 evaluator 只管主题偏好；候选窗/键盘的联动（如形变强度依赖展开动效开关）
-        // 需要为各自的 provider 各挂一个。
+        // 基类的 evaluator 只管主题偏好；候选窗/键盘的联动需要为各自的 provider 各挂一个。
         extraProviders.forEach { provider ->
             extraEvaluators += ManagedPreferenceVisibilityEvaluator(provider) { changed ->
                 lifecycleScope.launch {
@@ -68,13 +127,21 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
         super.onDestroy()
     }
 
+    override fun onDestroyView() {
+        effectColorDialog?.dismiss()
+        effectColorDialog = null
+        super.onDestroyView()
+    }
+
+    private fun addManagedRow(group: PreferenceGroup, ui: ManagedPreferenceUi<*>) {
+        group.addPreference(ui.createUi(group.context).apply { isEnabled = ui.isEnabled() })
+    }
+
     override fun populatePreferenceScreen(screen: PreferenceScreen) {
         val context = screen.context
         val remaining = prefs.managedPreferencesUi.associateBy { it.key }.toMutableMap()
 
-        fun addRow(group: PreferenceGroup, ui: ManagedPreferenceUi<*>) {
-            group.addPreference(ui.createUi(context).apply { isEnabled = ui.isEnabled() })
-        }
+        fun addRow(group: PreferenceGroup, ui: ManagedPreferenceUi<*>) = addManagedRow(group, ui)
 
         fun addCategory(@StringRes title: Int, vararg preferences: ManagedPreference<*>): PreferenceCategory {
             val category = PreferenceCategory(context).apply {
@@ -101,24 +168,20 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
             }
         }
 
+        // 随机特效、导入特效、内置特效（含落字）统一在这一组，随机开关由 rebuildPackages 置顶。
+        val pkgCategory = PreferenceCategory(context).apply {
+            setTitle(R.string.effects_group_title)
+            isIconSpaceReserved = false
+            isSingleLineTitle = false
+        }
+        packagesCategory = pkgCategory
+        screen.addPreference(pkgCategory)
+
         with(prefs) {
-            // 「按键反馈」（按键果冻）放最前：它是敲键时最直接的手感反馈，
-            // 用户进本页最常调的就是它；落字与候选动画随后。
-            addCategory(
-                R.string.keyboard_category_feedback,
-                keyJellyEnabled, keyJellyScale, keyJellyDuration,
-                keyJellyTilt, keyJellyBgSquash,
-            )
-            val typingEffects = addCategory(
-                R.string.theme_style_typing_effects,
-                keyEffectEnabled, keyEffectStyle, keyEffectSpeed, keyEffectDensity,
-                keyEffectCustomColorEnabled,
-            )
-            // 「光效颜色」不能用 EditTextPreference：DialogPreference 会先弹原生文本输入框，
-            // 再执行下面的点击监听打开调色板，用户就会看到两个窗口。这里换成普通 Preference，
-            // 色值输入框已合并进调色板底部，点击只打开一个对话框。
-            remaining.remove(prefs.keyEffectCustomColor.key)?.let { colorUi ->
-                typingEffects.addPreference(Preference(context).apply {
+            // 光效颜色：开关 + 调色板入口。颜色对话框内部带 HEX 输入框，只弹一个窗口。
+            val colorCategory = addCategory(R.string.effects_key_effect_title, keyEffectCustomColorEnabled)
+            remaining.remove(keyEffectCustomColor.key)?.let { colorUi ->
+                colorCategory.addPreference(Preference(context).apply {
                     key = colorUi.key
                     setTitle(R.string.key_effect_custom_color)
                     isIconSpaceReserved = false
@@ -126,19 +189,14 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
                     isEnabled = colorUi.isEnabled()
                 })
             }
-            addCategory(
-                R.string.theme_style_landed_effects,
-                landedEffectEnabled, landedEffectDirection, landedEffectSize, landedEffectSpeed,
-                landedAllowHan, landedAllowAlpha, landedAllowSymbol,
-            )
+            // 旧落字偏好组不再展示：落字已作为内置 JSON 特效包出现在上面的特效列表里。
         }
-        // 原「候选窗口」页：展开形变、位移动效、跟随光标的平滑移动
+
+        // 原「候选窗口」页：跟随光标的平滑移动（果冻形变已由特效包提供）
         addUiCategory(
             R.string.effects_candidate_animation,
             AppPrefs.getInstance().candidates.managedPreferencesUi,
             listOf(
-                "candidate_jelly_enabled", "candidate_jelly_move_enabled",
-                "candidate_jelly_strength", "candidate_jelly_duration",
                 "candidate_follow_anim_enabled", "candidate_follow_anim_duration",
             )
         )
@@ -151,6 +209,7 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
     }
 
     override fun onPreferenceUiCreated(screen: PreferenceScreen) {
+        rebuildPackages()
         val effectColor = checkNotNull(screen.findPreference<Preference>(prefs.keyEffectCustomColor.key))
         refreshEffectColor(effectColor)
         effectColor.setOnPreferenceClickListener {
@@ -159,16 +218,7 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
         }
     }
 
-    override fun onDestroyView() {
-        effectColorDialog?.dismiss()
-        effectColorDialog = null
-        super.onDestroyView()
-    }
-
     private fun refreshEffectColor(preference: Preference) {
-        // keyEffectCustomColor 由 ManagedPreferenceUi 设置了 SummaryProvider，
-        // 此时再直接赋值 summary 会抛「Preference already has a SummaryProvider set」。
-        // 改为安装自己的 provider，按当前取值动态生成摘要。
         preference.summaryProvider = Preference.SummaryProvider<Preference> {
             val stored = prefs.keyEffectCustomColor.getValue().trim()
             val selected = parseEffectColor(stored)
@@ -211,4 +261,138 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
     }
 
     private fun formatEffectColor(color: Int) = String.format(Locale.ROOT, "#%08X", color)
+
+    private fun rebuildPackages() {
+        val category = packagesCategory ?: return
+        val ctx = context ?: return
+        category.removeAll()
+
+        // 随机开关固定在分组最上方。
+        prefs.managedPreferencesUi.firstOrNull { it.key == prefs.keyEffectRandomEnabled.key }
+            ?.let { addManagedRow(category, it) }
+
+        category.addPreference(Preference(ctx).apply {
+            key = "effect_package_import"
+            title = getString(R.string.effects_package_import)
+            summary = getString(R.string.effects_package_import_summary)
+            isIconSpaceReserved = false
+            isSingleLineTitle = false
+            setOnPreferenceClickListener {
+                importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                true
+            }
+        })
+
+        val packages = EffectStore.all(ctx)
+        if (packages.isEmpty()) {
+            category.addPreference(Preference(ctx).apply {
+                key = "effect_package_empty"
+                title = getString(R.string.effects_package_empty)
+                isSelectable = false
+                isIconSpaceReserved = false
+                isSingleLineTitle = false
+            })
+            return
+        }
+        for (pkg in packages) {
+            val builtin = EffectStore.isBuiltin(pkg.id)
+            category.addPreference(object : Preference(ctx) {
+                override fun onBindViewHolder(holder: PreferenceViewHolder) {
+                    super.onBindViewHolder(holder)
+                    val switchView = holder.findViewById(R.id.effectPackageSwitch) as? CompoundButton ?: return
+                    val pinView = holder.findViewById(R.id.effectPackagePin) as? CompoundButton ?: return
+                    val moreView = holder.findViewById(R.id.effectPackageMore) ?: return
+                    switchView.isChecked = EffectStore.isEnabled(ctx, pkg.id)
+                    pinView.isChecked = EffectStore.isPinned(ctx, pkg.id)
+                    switchView.setOnCheckedChangeListener { _, checked ->
+                        EffectStore.setEnabled(ctx, pkg.id, checked)
+                        if (!checked) pinView.isChecked = false
+                        summary = packageSummary(ctx, pkg)
+                    }
+                    pinView.setOnCheckedChangeListener { _, checked ->
+                        EffectStore.setPinned(ctx, pkg.id, checked)
+                        if (checked) switchView.isChecked = true
+                        summary = packageSummary(ctx, pkg)
+                    }
+                    moreView.setOnClickListener { anchor -> showPackageMenu(anchor, pkg, builtin) }
+                }
+            }.apply {
+                key = "effect_package_${pkg.id}"
+                title = pkg.name
+                summary = packageSummary(ctx, pkg)
+                widgetLayoutResource = R.layout.preference_effect_package
+                isIconSpaceReserved = false
+                isSingleLineTitle = false
+            })
+        }
+    }
+
+    private fun packageSummary(ctx: Context, pkg: EffectPackage): String = buildString {
+        append(eventSummary(pkg))
+        append(" · ")
+        append(getString(if (EffectStore.isEnabled(ctx, pkg.id)) R.string.effects_package_enabled else R.string.effects_package_disabled))
+        if (EffectStore.isPinned(ctx, pkg.id)) {
+            append(" · ")
+            append(getString(R.string.effects_package_pinned))
+        }
+        if (EffectStore.isBuiltin(pkg.id)) {
+            append(" · ")
+            append(getString(R.string.effects_package_builtin))
+        }
+    }
+
+    private fun eventSummary(pkg: EffectPackage): String =
+        pkg.rules.joinToString(" / ") { rule ->
+            when (rule) {
+                is TrailRuleSpec, is org.fcitx.fcitx5.android.input.effect.ArcRuleSpec -> "key.trail"
+                is org.fcitx.fcitx5.android.input.effect.ParticleRuleSpec -> "key.hit"
+                is LandedRuleSpec, is FollowRuleSpec, is ToolbarRuleSpec -> rule.event
+                is TransformRuleSpec -> rule.event
+                else -> "other"
+            }
+        }
+
+    private fun showPackageMenu(anchor: View, pkg: EffectPackage, builtin: Boolean) {
+        val ctx = context ?: return
+        val pinned = EffectStore.isPinned(ctx, pkg.id)
+        PopupMenu(ctx, anchor).apply {
+            menu.add(0, MENU_PIN, 0, if (pinned) R.string.effects_package_unpin else R.string.effects_package_pin)
+            menu.add(0, MENU_EXPORT, 0, R.string.effects_package_export)
+            if (!builtin) menu.add(0, MENU_DELETE, 0, R.string.effects_package_delete)
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    MENU_PIN -> {
+                        EffectStore.setPinned(ctx, pkg.id, !pinned)
+                        rebuildPackages()
+                        true
+                    }
+                    MENU_EXPORT -> {
+                        pendingExportName = pkg.id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".fx.json"
+                        pendingExportContent = EffectStore.rawJson(ctx, pkg.id).orEmpty()
+                        exportLauncher.launch(pendingExportName)
+                        true
+                    }
+                    MENU_DELETE -> {
+                        MaterialAlertDialogBuilder(ctx)
+                            .setTitle(R.string.effects_package_delete_confirm_title)
+                            .setMessage(getString(R.string.effects_package_delete_confirm_message, pkg.name))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.effects_package_delete) { _, _ ->
+                                EffectStore.delete(ctx, pkg.id)
+                                rebuildPackages()
+                            }
+                            .show()
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }.show()
+    }
+
+    private companion object {
+        const val MENU_PIN = 1
+        const val MENU_EXPORT = 2
+        const val MENU_DELETE = 3
+    }
 }

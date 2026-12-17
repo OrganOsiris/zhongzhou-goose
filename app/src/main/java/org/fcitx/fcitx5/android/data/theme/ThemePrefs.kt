@@ -62,8 +62,17 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
         legacyValues = mapOf(
             "TIDE" to KeyEffectStyle.OFF,
             "CODE_FLOWER" to KeyEffectStyle.OFF,
-            "INK_WASH" to KeyEffectStyle.OFF
+            "INK_WASH" to KeyEffectStyle.OFF,
+            "RANDOM" to KeyEffectStyle.OFF
         )
+    )
+
+    // 随机使用特效：替代原来的「随遇随机」枚举项，每次按键从已启用的特效包中随机抽一个。
+    val keyEffectRandomEnabled = switch(
+        R.string.key_effect_random_enabled,
+        "key_effect_random_enabled",
+        false,
+        summary = R.string.key_effect_random_summary
     )
 
     val keyEffectSpeed = int(
@@ -154,7 +163,8 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
 
     // InputView reads these when emitting a hit or an accepted commit.
     val typingEffectPrefNames = setOf(
-        keyEffectEnabled.key, keyEffectStyle.key, keyEffectSpeed.key, keyEffectDensity.key,
+        keyEffectEnabled.key, keyEffectStyle.key, keyEffectRandomEnabled.key,
+        keyEffectSpeed.key, keyEffectDensity.key,
         keyEffectCustomColorEnabled.key, keyEffectCustomColor.key,
         landedEffectEnabled.key, landedEffectDirection.key, landedEffectSize.key, landedEffectSpeed.key,
         landedAllowHan.key, landedAllowAlpha.key, landedAllowSymbol.key,

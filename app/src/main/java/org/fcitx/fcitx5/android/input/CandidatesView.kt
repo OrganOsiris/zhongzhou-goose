@@ -74,15 +74,10 @@ class CandidatesView(
 
     // 候选窗动效偏好
     private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
-    private val candidateJellyEnabled by candidatesPrefs.candidateJellyEnabled
-    /** 位移时是否也做果冻形变（默认关闭，实时读取偏好） */
-    private val candidateJellyMoveEnabled by candidatesPrefs.candidateJellyMoveEnabled
-    private val candidateJellyStrength by candidatesPrefs.candidateJellyStrength
-    private val candidateJellyDuration by candidatesPrefs.candidateJellyDuration
     private val candidateFollowAnimEnabled by candidatesPrefs.candidateFollowAnimEnabled
     private val candidateFollowAnimDuration by candidatesPrefs.candidateFollowAnimDuration
 
-    /** 柔性形变控制器（在 init 里构造，偏好变化时重建）；位移形变可单独开启 */
+    /** 柔性形变控制器（形变规则来自导入的特效包） */
     private var jellyEffect: CandidateJellyEffect? = null
 
     /** 是否已经真正落过位：首次摆放不算位移，不做方向形变 */
@@ -256,7 +251,7 @@ class CandidatesView(
                 hasCandidatePlacement = false
                 positionInitialized = false
                 jellyEffect?.cancel()
-            } else if (candidateJellyEnabled && !disableAnimation) {
+            } else if (!disableAnimation) {
                 jellyEffect?.start()
             }
             onPositionChanged?.invoke()
@@ -373,7 +368,7 @@ class CandidatesView(
         val dy = tY - translationY
         translationX = tX
         translationY = tY
-        if (hasCandidatePlacement && candidateJellyMoveEnabled && !disableAnimation) {
+        if (hasCandidatePlacement && !disableAnimation) {
             jellyEffect?.startMove(dx, dy)
         }
         hasCandidatePlacement = width > 0 && height > 0
@@ -436,7 +431,7 @@ class CandidatesView(
             followTargetX = target.x
             followTargetY = target.y
             // 只有目标位置真的变了才触发位移动效，避免过渡中途重启动画
-            if (hasCandidatePlacement && candidateJellyMoveEnabled && !disableAnimation && targetChanged) {
+            if (hasCandidatePlacement && !disableAnimation && targetChanged) {
                 jellyEffect?.startMove(
                     (target.x - from.x).toFloat(),
                     (target.y - from.y).toFloat()
@@ -459,7 +454,7 @@ class CandidatesView(
             translationX = (x - left).toFloat()
             translationY = (y - this.top).toFloat()
             // 关闭跟随过渡时窗口是瞬间跳过去的，同样补一次方向性形变
-            if (hasCandidatePlacement && candidateJellyMoveEnabled && !disableAnimation && positionInitialized) {
+            if (hasCandidatePlacement && !disableAnimation && positionInitialized) {
                 jellyEffect?.startMove(translationX - oldX, translationY - oldY)
             }
             positionInitialized = true
@@ -813,10 +808,8 @@ class CandidatesView(
 
         minWidth = dp(windowMinWidth)
         applyFloatingCandidateWindowStyle(this, theme, dp(windowPadding), dp(windowRadius).toFloat())
-        // 本地定制：候选窗展开/位移果冻形变（两个开关任一开启就构造效果层）
-        jellyEffect = if (candidateJellyEnabled || candidateJellyMoveEnabled) {
-            CandidateJellyEffect(this, candidateJellyStrength, candidateJellyDuration.toLong())
-        } else null
+        // 本地定制：候选窗展开/位移果冻形变，规则由导入的特效包提供
+        jellyEffect = CandidateJellyEffect(this)
         add(preeditUi.root, lParams(wrapContent, wrapContent) {
             topOfParent()
             startOfParent()
@@ -863,7 +856,7 @@ class CandidatesView(
         if (wasVisible != (visibility == VISIBLE)) {
             onPositionChanged?.invoke()
             // 候选窗展开（隐藏→显示）：触发一次柔性形变；「禁用动画」时立即显示
-            if (visibility == VISIBLE && candidateJellyEnabled && !disableAnimation) {
+            if (visibility == VISIBLE && !disableAnimation) {
                 jellyEffect?.start()
             }
         }

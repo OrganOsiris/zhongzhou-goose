@@ -495,6 +495,10 @@ object SettingsSearchIndex {
             route = SettingsRoute.Theme, preferenceKey = "key_effect_style",
         ),
         SettingsSearchEntry(
+            R.string.key_effect_random_enabled, P_EFFECTS, listOf("随机", "特效", "按键特效"),
+            route = SettingsRoute.Theme, preferenceKey = "key_effect_random_enabled",
+        ),
+        SettingsSearchEntry(
             R.string.key_effect_speed, P_EFFECTS, listOf("打字特效", "按键特效"),
             route = SettingsRoute.Theme, preferenceKey = "key_effect_speed",
         ),

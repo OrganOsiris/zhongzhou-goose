@@ -540,7 +540,7 @@ abstract class BaseKeyboard(
      * 晚于此处初始化会给 KeyView 赋上 null 回调，导致特效整套失效。
      */
     private val keyEffectRequest: (KeyView) -> Unit = { key ->
-        if (ThemeManager.prefs.keyEffectEnabled.getValue()) getService()?.inputView?.showKeyEffect(key)
+        getService()?.inputView?.showKeyEffect(key)
     }
     private lateinit var keyRows: List<ConstraintLayout>
     private var rowHeightPercents: List<Float> = emptyList()
