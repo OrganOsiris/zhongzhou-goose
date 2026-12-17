@@ -32,6 +32,7 @@ import org.fcitx.fcitx5.android.input.candidates.applyFloatingCandidateWindowSty
 import org.fcitx.fcitx5.android.input.candidates.floating.CandidateFrameTransition
 import org.fcitx.fcitx5.android.input.candidates.floating.CandidateJellyEffect
 import org.fcitx.fcitx5.android.input.candidates.floating.CandidatePoint
+import org.fcitx.fcitx5.android.input.effect.EffectStore
 import org.fcitx.fcitx5.android.input.candidates.floating.CursorFollowingPosition
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesOrientation
@@ -76,6 +77,21 @@ class CandidatesView(
     private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
     private val candidateFollowAnimEnabled by candidatesPrefs.candidateFollowAnimEnabled
     private val candidateFollowAnimDuration by candidatesPrefs.candidateFollowAnimDuration
+
+    /**
+     * 跟随光标平滑移动已并入 JSON 特效包。
+     * 只要存在 follow 规则包，就以包的启用状态和 durationMs 为准（内置包为 90ms）；
+     * 没有 follow 包时才回退到旧偏好，兼容未导入特效包的老配置。
+     */
+    private val followEnabled: Boolean
+        get() = if (EffectStore.hasFollowRulePackage(context)) {
+            EffectStore.followRule(context) != null
+        } else {
+            candidateFollowAnimEnabled
+        }
+
+    private val followDurationMs: Int
+        get() = EffectStore.followRule(context)?.durationMs?.toInt() ?: candidateFollowAnimDuration
 
     /** 柔性形变控制器（形变规则来自导入的特效包） */
     private var jellyEffect: CandidateJellyEffect? = null
@@ -422,7 +438,7 @@ class CandidatesView(
         followClipW = placement.width
         followClipH = placement.height
 
-        if (candidateFollowAnimEnabled && placement.width > 0 && placement.height > 0) {
+        if (followEnabled && placement.width > 0 && placement.height > 0) {
             // 虎壳算法：以当前 translation 为 from，新落点为 to，启动连续 ease-out 过渡
             val from = CandidatePoint(translationX.roundToInt(), translationY.roundToInt())
             val target = CandidatePoint(x - left, y - this.top)
@@ -439,7 +455,7 @@ class CandidatesView(
             }
             positionInitialized = true
             hasCandidatePlacement = placement.width > 0 && placement.height > 0
-            frameTransition.start(from, target, SystemClock.uptimeMillis(), candidateFollowAnimDuration)
+            frameTransition.start(from, target, SystemClock.uptimeMillis(), followDurationMs)
             if (!followAnimRunning) {
                 followAnimRunning = true
                 removeCallbacks(followFrameCallback)

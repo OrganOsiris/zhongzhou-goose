@@ -15,6 +15,7 @@ object EffectStore {
     private const val PREFS_NAME = "effect_packages"
     private const val KEY_ENABLED = "enabled_ids"
     private const val KEY_PINNED = "pinned_ids"
+    private const val KEY_BUILTIN_MIGRATED = "builtin_defaults_migrated"
     private const val DIR_NAME = "effect_packages"
 
     /** file 为 null 表示随 APK 分发的内置包，不可删除。 */
@@ -39,7 +40,20 @@ object EffectStore {
         }
     }
 
+    /** 老用户原本没有内置包这个概念，首次加载时把应默认开启的内置包补进启用集合。 */
+    private fun ensureBuiltinDefaults(context: Context) {
+        val p = prefs(context)
+        if (p.getBoolean(KEY_BUILTIN_MIGRATED, false)) return
+        val current = (p.getStringSet(KEY_ENABLED, emptySet()) ?: emptySet()).toMutableSet()
+        current.addAll(BuiltinEffects.DEFAULT_ENABLED_IDS)
+        p.edit()
+            .putStringSet(KEY_ENABLED, current)
+            .putBoolean(KEY_BUILTIN_MIGRATED, true)
+            .apply()
+    }
+
     private fun loadLocked(context: Context) {
+        ensureBuiltinDefaults(context)
         // 先放内置包；若用户导入了同 id 的包，下面的文件循环会覆盖它。
         val map = LinkedHashMap<String, Entry>()
         for ((id, json) in BuiltinEffects.all) {
@@ -263,6 +277,16 @@ object EffectStore {
 
     /** 是否有任何启用的落字特效包（用于决定是否捕获上屏编辑器）。 */
     fun hasLandedEffect(context: Context): Boolean = landedRule(context) != null
+
+    /** 是否存在任何 follow 规则包（含已停用）：有则以 JSON 为跟随动画的唯一数据源。 */
+    fun hasFollowRulePackage(context: Context): Boolean {
+        ensureLoaded(context)
+        synchronized(lock) {
+            return entries.values.any { entry ->
+                entry.pkg.rules.any { it is FollowRuleSpec }
+            }
+        }
+    }
 
     fun followRule(context: Context): FollowRuleSpec? {
         for (pkg in enabledPackages(context)) {

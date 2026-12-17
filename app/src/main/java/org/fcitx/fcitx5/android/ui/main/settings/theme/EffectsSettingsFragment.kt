@@ -62,6 +62,7 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
     private val extraEvaluators = mutableListOf<ManagedPreferenceVisibilityEvaluator>()
 
     private var packagesCategory: PreferenceCategory? = null
+    private var candidateCategory: PreferenceCategory? = null
     private var pendingExportName = "effect.fx.json"
     private var pendingExportContent = ""
 
@@ -177,6 +178,16 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
         packagesCategory = pkgCategory
         screen.addPreference(pkgCategory)
 
+        // 候选窗动画单独一组：candidate.show / candidate.move / candidate.follow
+        // 各自是独立 JSON 包，不再和按键特效、落字包混在同一组。
+        val candCategory = PreferenceCategory(context).apply {
+            setTitle(R.string.effects_candidate_animation)
+            isIconSpaceReserved = false
+            isSingleLineTitle = false
+        }
+        candidateCategory = candCategory
+        screen.addPreference(candCategory)
+
         with(prefs) {
             // 光效颜色：开关 + 调色板入口。颜色对话框内部带 HEX 输入框，只弹一个窗口。
             val colorCategory = addCategory(R.string.effects_key_effect_title, keyEffectCustomColorEnabled)
@@ -192,14 +203,7 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
             // 旧落字偏好组不再展示：落字已作为内置 JSON 特效包出现在上面的特效列表里。
         }
 
-        // 原「候选窗口」页：跟随光标的平滑移动（果冻形变已由特效包提供）
-        addUiCategory(
-            R.string.effects_candidate_animation,
-            AppPrefs.getInstance().candidates.managedPreferencesUi,
-            listOf(
-                "candidate_follow_anim_enabled", "candidate_follow_anim_duration",
-            )
-        )
+        // 候选窗包与旧跟随偏好由 rebuildPackages 按是否有 follow 包决定显示。
         // 原「工具栏」组：工具栏与候选栏的滑动切换
         addUiCategory(
             R.string.effects_toolbar_animation,
@@ -264,10 +268,12 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
 
     private fun rebuildPackages() {
         val category = packagesCategory ?: return
+        val candGroup = candidateCategory ?: return
         val ctx = context ?: return
         category.removeAll()
+        candGroup.removeAll()
 
-        // 随机开关固定在分组最上方。
+        // 随机开关固定在主分组最上方。
         prefs.managedPreferencesUi.firstOrNull { it.key == prefs.keyEffectRandomEnabled.key }
             ?.let { addManagedRow(category, it) }
 
@@ -284,7 +290,9 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
         })
 
         val packages = EffectStore.all(ctx)
-        if (packages.isEmpty()) {
+        // 只含 candidate.* 规则的包归到「候选窗动画」组，按键/落字包留在主特效组。
+        val (candidatePackages, otherPackages) = packages.partition(::isCandidatePackage)
+        if (otherPackages.isEmpty()) {
             category.addPreference(Preference(ctx).apply {
                 key = "effect_package_empty"
                 title = getString(R.string.effects_package_empty)
@@ -292,38 +300,53 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
                 isIconSpaceReserved = false
                 isSingleLineTitle = false
             })
-            return
+        } else {
+            for (pkg in otherPackages) category.addPreference(createPackagePreference(ctx, pkg))
         }
-        for (pkg in packages) {
-            val builtin = EffectStore.isBuiltin(pkg.id)
-            category.addPreference(object : Preference(ctx) {
-                override fun onBindViewHolder(holder: PreferenceViewHolder) {
-                    super.onBindViewHolder(holder)
-                    val switchView = holder.findViewById(R.id.effectPackageSwitch) as? CompoundButton ?: return
-                    val pinView = holder.findViewById(R.id.effectPackagePin) as? CompoundButton ?: return
-                    val moreView = holder.findViewById(R.id.effectPackageMore) ?: return
-                    switchView.isChecked = EffectStore.isEnabled(ctx, pkg.id)
-                    pinView.isChecked = EffectStore.isPinned(ctx, pkg.id)
-                    switchView.setOnCheckedChangeListener { _, checked ->
-                        EffectStore.setEnabled(ctx, pkg.id, checked)
-                        if (!checked) pinView.isChecked = false
-                        summary = packageSummary(ctx, pkg)
-                    }
-                    pinView.setOnCheckedChangeListener { _, checked ->
-                        EffectStore.setPinned(ctx, pkg.id, checked)
-                        if (checked) switchView.isChecked = true
-                        summary = packageSummary(ctx, pkg)
-                    }
-                    moreView.setOnClickListener { anchor -> showPackageMenu(anchor, pkg, builtin) }
+        for (pkg in candidatePackages) candGroup.addPreference(createPackagePreference(ctx, pkg))
+        // follow 包被用户导入同 id 包覆盖但被删掉等情况：旧偏好仍作为回退入口保留。
+        if (!EffectStore.hasFollowRulePackage(ctx)) addCandidateFallbackRows(candGroup)
+    }
+
+    private fun isCandidatePackage(pkg: EffectPackage): Boolean =
+        pkg.rules.isNotEmpty() && pkg.rules.all { it.event.startsWith("candidate.") }
+
+    private fun addCandidateFallbackRows(group: PreferenceGroup) {
+        val uiList = AppPrefs.getInstance().candidates.managedPreferencesUi
+        listOf("candidate_follow_anim_enabled", "candidate_follow_anim_duration").forEach { key ->
+            uiList.firstOrNull { it.key == key }?.let { addManagedRow(group, it) }
+        }
+    }
+
+    private fun createPackagePreference(ctx: Context, pkg: EffectPackage): Preference {
+        val builtin = EffectStore.isBuiltin(pkg.id)
+        return object : Preference(ctx) {
+            override fun onBindViewHolder(holder: PreferenceViewHolder) {
+                super.onBindViewHolder(holder)
+                val switchView = holder.findViewById(R.id.effectPackageSwitch) as? CompoundButton ?: return
+                val pinView = holder.findViewById(R.id.effectPackagePin) as? CompoundButton ?: return
+                val moreView = holder.findViewById(R.id.effectPackageMore) ?: return
+                switchView.isChecked = EffectStore.isEnabled(ctx, pkg.id)
+                pinView.isChecked = EffectStore.isPinned(ctx, pkg.id)
+                switchView.setOnCheckedChangeListener { _, checked ->
+                    EffectStore.setEnabled(ctx, pkg.id, checked)
+                    if (!checked) pinView.isChecked = false
+                    summary = packageSummary(ctx, pkg)
                 }
-            }.apply {
-                key = "effect_package_${pkg.id}"
-                title = pkg.name
-                summary = packageSummary(ctx, pkg)
-                widgetLayoutResource = R.layout.preference_effect_package
-                isIconSpaceReserved = false
-                isSingleLineTitle = false
-            })
+                pinView.setOnCheckedChangeListener { _, checked ->
+                    EffectStore.setPinned(ctx, pkg.id, checked)
+                    if (checked) switchView.isChecked = true
+                    summary = packageSummary(ctx, pkg)
+                }
+                moreView.setOnClickListener { anchor -> showPackageMenu(anchor, pkg, builtin) }
+            }
+        }.apply {
+            key = "effect_package_${pkg.id}"
+            title = pkg.name
+            summary = packageSummary(ctx, pkg)
+            widgetLayoutResource = R.layout.preference_effect_package
+            isIconSpaceReserved = false
+            isSingleLineTitle = false
         }
     }
 
