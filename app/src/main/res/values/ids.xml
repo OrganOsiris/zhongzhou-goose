@@ -12,4 +12,7 @@
     <item name="theme_keyboard_style_container" type="id" />
     <item name="theme_effects_container" type="id" />
     <item name="theme_skin_appearance_container" type="id" />
+    <item name="assistant_conversation_scroll" type="id" />
+    <item name="assistant_app_bar" type="id" />
+    <item name="assistant_top_bar" type="id" />
 </resources>

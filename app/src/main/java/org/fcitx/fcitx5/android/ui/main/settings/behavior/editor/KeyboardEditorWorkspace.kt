@@ -107,7 +107,7 @@ internal class KeyboardEditorWorkspace(
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             }
         }
-        editorContent.visibility = if (show) View.GONE else View.VISIBLE
+        content.visibility = if (show) View.GONE else View.VISIBLE
         propertiesScroll.visibility = if (show) View.GONE else View.VISIBLE
         assistant?.visibility = if (show) View.VISIBLE else View.GONE
         requestLayout()

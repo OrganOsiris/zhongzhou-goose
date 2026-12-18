@@ -1587,4 +1587,6 @@
     <string name="icon_theme_category_empty">本分类还没有已自定义的图标</string>
     <string name="floating_keyboard_drag">移动浮动键盘；双击或无障碍长按可停靠</string>
     <string name="floating_keyboard_reset_size">重置当前方向的浮动键盘大小</string>
+    <string name="text_keyboard_layout_aux_bar_add_key">添加按键</string>
+    <string name="text_keyboard_layout_aux_bar_key_description">按键 %1$s</string>
 </resources>

@@ -15,6 +15,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import org.fcitx.fcitx5.android.data.theme.ThemeSurface
 import org.fcitx.fcitx5.android.data.theme.keySurfaceImages
@@ -40,6 +42,7 @@ import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemeSurfaceImage
 import org.fcitx.fcitx5.android.data.theme.ThemeSurfaceImage.ScaleMode
 import org.fcitx.fcitx5.android.data.theme.ThemePrefs.AltLabelSide
+import org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode
 import org.fcitx.fcitx5.android.data.theme.ThemePrefs.PunctuationPosition
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef.Appearance.Border
@@ -86,11 +89,13 @@ abstract class KeyView(
     open val themedIconSlot: String? get() = null
     internal var hasExplicitIconSlot = false
     internal open val displaysExplicitImage: Boolean get() = false
-    open val themedLetterIconPair: Pair<String, String>? get() = null
+    open val themedLetterIconSlots: List<String>? get() = null
     open val canWidenIconSlot: Boolean get() = false
 
     val bordered: Boolean
     val borderStroke: Boolean
+    private val rippleMode: KeyRippleMode
+    val rippled: Boolean get() = rippleMode != KeyRippleMode.None
     val radius: Float
     val hMargin: Int
     val vMargin: Int
@@ -113,6 +118,10 @@ abstract class KeyView(
 
     /** 豆包「柔性反馈」：按键绘制时的果冻形变，关闭时为 null。 */
     private var jellyEffect: KeyJellyEffect? = null
+    internal val activeJellyEffect: KeyJellyEffect?
+        get() = jellyEffect?.takeIf { it.isDeformed }
+    private val useRippleForeground: Boolean
+        get() = rippled && jellyEffect == null
     /**
      * 当前实际绘制出来的按键填充色；`null` 表示这枚键不画填充。
      *
@@ -186,6 +195,7 @@ abstract class KeyView(
         val prefs = ThemeManager.prefs
         bordered = prefs.keyBorder.getValue()
         borderStroke = prefs.keyBorderStroke.getValue()
+        rippleMode = prefs.keyRippleMode.getValue()
         // 果冻形变由导入的 JSON 特效包提供；没有启用规则时 start() 直接返回。
         jellyEffect = KeyJellyEffect(this)
         radius = dp(prefs.keyRadius.getValue().toFloat())
@@ -229,6 +239,7 @@ abstract class KeyView(
     var layoutMarginRight = 0f
 
     /** 指尖生花：按键特效回调。 */
+    var onWaterRippleRequest: ((keyView: KeyView, localX: Float, localY: Float) -> Unit)? = null
     var onKeyEffectRequest: ((KeyView) -> Unit)? = null
 
     internal var statisticsKeyLabel: String? = null
@@ -609,6 +620,7 @@ abstract class KeyView(
         applySurfaceBackground(height)
         if (hadSurfaceImage || keySurfaceImage != null || pressedKeySurfaceImage != null) requestLayout()
         onStickyActiveAppearanceChanged(enabled)
+        notifyWaterRippleOcclusionChanged(previouslyOccluded)
     }
 
     override fun setActivated(activated: Boolean) {
@@ -753,6 +765,7 @@ abstract class KeyView(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> statisticsTouchActive = false
         }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (rippleMode == KeyRippleMode.Spread) onWaterRippleRequest?.invoke(this, event.x, event.y)
             startJelly(event.x, event.y)
         }
         if (usesSharedAuxBarBackground) {
@@ -773,6 +786,7 @@ abstract class KeyView(
     override fun onConfirmedOverlappingTap(x: Float, y: Float) {
         if (isEnabled) onKeyEffectRequest?.invoke(this)
         onStatisticsPress?.invoke(this)
+        if (rippleMode == KeyRippleMode.Spread) onWaterRippleRequest?.invoke(this, x, y)
         startJelly(x, y)
         super.onConfirmedOverlappingTap(x, y)
     }
@@ -829,19 +843,23 @@ abstract class KeyView(
      * Update theme without rebuilding view
      */
     open fun updateTheme(newTheme: Theme) {
+        val previouslyOccluded = shouldOccludeWaterRipple()
         theme = newTheme
 
         if (def.transparentBackground) {
             // 换主题不能把占位键的"看不见"弄丢：见 init 里的同一分支。
             appearanceView.background = null
             appearanceView.foreground = null
+            waterRippleFillColor = null
         } else if (usesSpecialBackground()) {
             appearanceView.background = null
             appearanceView.foreground = null
+            waterRippleFillColor = null
         } else if (hasKeyBorder) {
             applyStandardBackground(newTheme)
         } else {
             appearanceView.background = null
+            waterRippleFillColor = null
             setupPressHighlight()
         }
         if (isStickyActiveAppearance) applyStickyAwareBackground()
@@ -937,6 +955,8 @@ open class TextKeyView(
     horizontalGapScale: Float = 1f
 ) :
     KeyView(ctx, theme, def, horizontalGapScale) {
+    internal open val iconLayer: KeyFaceIconLayer? get() = null
+
     /**
      * 构造期的外观定义，保留 [KeyDef.Appearance.Text] 静态类型。
      *
@@ -1065,12 +1085,12 @@ class AltTextKeyView(
      * 以前完全一致。
      */
     private val iconSlot: String? = null,
-    letterIconPair: Pair<String, String>? = null,
+    letterIconSlots: List<String>? = null,
     override val canWidenIconSlot: Boolean = true
 ) :
     TextKeyView(ctx, theme, def, horizontalGapScale), SwipeHintAwareKeyView {
     override val themedIconSlot: String? get() = iconSlot
-    override val themedLetterIconPair = letterIconPair
+    override val themedLetterIconSlots = letterIconSlots
     private enum class AltTextLayoutMode {
         TopRight,
         TopCenter,
@@ -1136,7 +1156,7 @@ class AltTextKeyView(
         visibility = View.GONE
     }
 
-    private val iconLayer = if (iconSlot != null || letterIconPair != null) KeyFaceIconLayer(this, img) else null
+    internal override val iconLayer = if (iconSlot != null || letterIconSlots != null) KeyFaceIconLayer(this, img) else null
 
     val altText = view(::AutoScaleTextView) {
         isClickable = false

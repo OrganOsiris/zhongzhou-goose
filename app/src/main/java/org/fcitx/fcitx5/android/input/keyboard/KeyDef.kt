@@ -18,7 +18,7 @@ open class KeyDef(
      * it replaces the built-in drawable resource.
      */
     val iconSlot: String? = null,
-    private val letterIconPair: Pair<String, String>? = null
+    private val letterIconSlots: List<String>? = null
 ) {
     var popupKey: String? = null
 
@@ -73,8 +73,8 @@ open class KeyDef(
     /** 实际生效的图标槽位：布局里点名的优先，否则回落到键型自带的。 */
     val effectiveIconSlot: String? get() = iconSlotOverride ?: iconSlot
 
-    val effectiveLetterIconPair: Pair<String, String>?
-        get() = if (iconSlotOverride == null) letterIconPair else null
+    val effectiveLetterIconSlots: List<String>?
+        get() = if (iconSlotOverride == null) letterIconSlots else null
 
     sealed class Appearance(
         val percentWidth: Float,

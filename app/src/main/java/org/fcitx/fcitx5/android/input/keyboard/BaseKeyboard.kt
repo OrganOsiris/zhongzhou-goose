@@ -587,6 +587,9 @@ abstract class BaseKeyboard(
     private val bounds = Rect()
     private var keyboardWaterRippleView: KeyboardWaterRippleView? = null
     private val spreadRippleRequest: (KeyView, Float, Float) -> Unit = { key, _, _ -> requestKeyRipple(key) }
+    private var cachedWaterRippleColor: Int? = null
+    private val keyRippleLocation = IntArray(2)
+    private val keyRippleOriginLocation = IntArray(2)
     /**
      * 「指尖生花」按键特效：触发时实时读偏好并经 InputView 绘制（键盘由窗口缓存复用，
      * 不在这里定格开关状态）。
@@ -1492,7 +1495,7 @@ abstract class BaseKeyboard(
         // An already-started hold-to-speak needs its release even if the item is
         // recycled. A plain drag before the hold delay emits no action.
         if (key.def.viewId == R.id.button_space && key.strokeTakeoverBlocked) {
-            dispatchKeyAction(KeyAction.VoiceInputHoldEnd)
+            onAction(KeyAction.VoiceInputHoldEnd)
         }
     }
 
@@ -2102,7 +2105,7 @@ abstract class BaseKeyboard(
 
     private fun onAuxBarHit(view: View) {
         requestKeyRipple(view) // The shared layer exists only in Spread mode.
-        keyEffectRequest(view)
+        (view as? KeyView)?.let(keyEffectRequest)
     }
 
     /**
@@ -2378,7 +2381,7 @@ abstract class BaseKeyboard(
             is KeyDef.Appearance.ToolbarText -> ToolbarTextKeyView(context, theme, activeAppearance, horizontalGapScale)
             is KeyDef.Appearance.AltText -> AltTextKeyView(
                 context, theme, activeAppearance, horizontalGapScale, activeDef.effectiveIconSlot,
-                letterIconPair = activeDef.effectiveLetterIconPair,
+                letterIconSlots = activeDef.effectiveLetterIconSlots,
                 canWidenIconSlot = activeDef.iconSlotOverride != null
             )
             is KeyDef.Appearance.ImageAltText -> ImageAltTextKeyView(context, theme, activeAppearance, horizontalGapScale, activeDef.effectiveIconSlot)
@@ -2550,7 +2553,7 @@ abstract class BaseKeyboard(
             applySpaceLabelOverride(this, activeDef)
             // 空格键的「长按重复输入」在 applyBehaviorPopupBindings 内部按视图重绑
             // （它会先清空 repeat 回调，所以由它自己收尾最稳），这里不再单独调用。
-            applyBehaviorPopupBindings(this, baseline, activeDef.behaviors, activeDef.popup)
+            applyBehaviorPopupBindings(this, baseline, activeDef)
             if (def is BackspaceKey) {
                 // 长按退格进入连删时弹出"上滑清空"提示条；手指滑进提示条区域即清空。
                 // 必须在 applyBehaviorPopupBindings 之后绑定：它会先把这两个回调清空。
@@ -2651,7 +2654,7 @@ abstract class BaseKeyboard(
             // 合成态切换会把键面文字重置成外观自带的 displayText，自定义空格标签要跟着
             // activeDef 重新落一次（合成态用的是 composeOverride 里的键定义）。
             applySpaceLabelOverride(u.item.keyView, u.activeDef)
-            applyBehaviorPopupBindings(u.item.keyView, u.item.baseline, u.activeDef.behaviors, u.activeDef.popup)
+            applyBehaviorPopupBindings(u.item.keyView, u.item.baseline, u.activeDef)
         }
 
         // Behaviors were already rebound above, so the held key acts on the new composition
@@ -2722,7 +2725,7 @@ abstract class BaseKeyboard(
         // 合成态可能换成另一枚外观（含另一枚图标槽位）：视图只在构造时绑定图标槽位，
         // 槽位不同就必须重建，否则键面继续显示普通态的主题图标。
         val iconSlotChanged = currentView.themedIconSlot != newDef.effectiveIconSlot ||
-            currentView.themedLetterIconPair != newDef.effectiveLetterIconPair ||
+            currentView.themedLetterIconSlots != newDef.effectiveLetterIconSlots ||
             currentView.hasExplicitIconSlot != (newDef.iconSlotOverride != null)
 
         return iconSlotChanged ||
@@ -3228,8 +3231,7 @@ abstract class BaseKeyboard(
     private fun applyBehaviorPopupBindings(
         view: KeyView,
         baseline: GestureBaseline,
-        behaviors: Set<KeyDef.Behavior>,
-        popup: Array<KeyDef.Popup>?
+        def: KeyDef,
     ) {
         val reference = def.popupKey
         val behaviors = if (reference == null) def.behaviors else def.behaviors.filterNot {

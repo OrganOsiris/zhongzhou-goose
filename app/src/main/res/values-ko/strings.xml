@@ -154,14 +154,7 @@
     <string name="edit_button_macro_event_type">버튼 동작</string>
     <string name="edit_button_new_custom">새 사용자 정의 버튼…</string>
     <string name="delete_button_title">버튼 삭제</string>
-    <string name="delete_button_confirm">이 버튼을 삭제하시겠습니까?</string>
-    <string name="popup_editor_hint">항목을 탭하여 편집하고 길게 눌러 삭제합니다.</string>
-    <string name="popup_editor_add_mapping">매핑 추가</string>
-    <string name="popup_editor_key">키</string>
-    <string name="popup_editor_key_input_hint">키 레이블을 입력하세요 (예: q)</string>
-    <string name="popup_editor_values">팝업 후보</string>
-    <string name="popup_editor_hint_click_edit_long_press_delete">탭하여 편집, 길게 눌러 삭제</string>
-    <string name="popup_editor_key_empty">키는 비워둘 수 없습니다</string>
+    <string name="delete_button_confirm">이 버튼을 삭제하시겠습니까?</string><string name="popup_editor_add_mapping">매핑 추가</string><string name="popup_editor_key_input_hint">키 레이블을 입력하세요 (예: q)</string><string name="popup_editor_key_empty">키는 비워둘 수 없습니다</string>
     <string name="popup_editor_key_exists">키가 이미 존재합니다: %1$s</string>
     <string name="popup_editor_delete_confirm">매핑 "%1$s" 을 (를) 삭제하시겠습니까?</string>
     <string name="popup_editor_delete_candidate_confirm">후보 "%1$s" 을 (를) 삭제하시겠습니까?</string>

@@ -16,15 +16,8 @@ import org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode
 internal class AuxBarItemView(context: Context, private val onHit: (View) -> Unit) :
     CustomGestureView(context) {
     private val prefs = ThemeManager.prefs
-    private val jelly = if (prefs.keyJellyEnabled.getValue()) {
-        KeyJellyEffect(
-            view = this,
-            amplitude = prefs.keyJellyScale.getValue() / 100f,
-            durationMs = prefs.keyJellyDuration.getValue().toLong(),
-            maxTiltDeg = prefs.keyJellyTilt.getValue().toFloat(),
-            bgSquash = prefs.keyJellyBgSquash.getValue() / 100f
-        )
-    } else null
+    // 果冻形变由导入的 JSON 特效包提供；无启用规则时 start() 直接返回。
+    private val jelly = KeyJellyEffect(this)
     private var touchX = Float.NaN
     private var touchY = Float.NaN
 
@@ -50,7 +43,7 @@ internal class AuxBarItemView(context: Context, private val onHit: (View) -> Uni
     }
 
     fun confirmedTap() {
-        if (jelly != null && !AppPrefs.getInstance().advanced.disableAnimation.getValue()) {
+        if (!AppPrefs.getInstance().advanced.disableAnimation.getValue()) {
             jelly.start(if (touchX.isNaN()) width * 0.5f else touchX,
                 if (touchY.isNaN()) height * 0.5f else touchY)
         }
