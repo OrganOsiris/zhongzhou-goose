@@ -3185,6 +3185,8 @@ class InputView(
             effectKeyLocation[1] - effectLayerLocation[1] + key.height * 0.5f,
             key.width.toFloat(),
             key.height.toFloat(),
+            // 字粒特效要散开的键面文字；图标键为 null。
+            (key as? KeyView)?.effectLabel,
         )
     }
 

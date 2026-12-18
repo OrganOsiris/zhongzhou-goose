@@ -242,6 +242,14 @@ abstract class KeyView(
     var onWaterRippleRequest: ((keyView: KeyView, localX: Float, localY: Float) -> Unit)? = null
     var onKeyEffectRequest: ((KeyView) -> Unit)? = null
 
+    /**
+     * 按键特效（`render.kind = "glyph"` 的字粒四散）要散开的键面文字。
+     *
+     * 图标键、纯图片键没有文字，返回 null，由渲染器退回圆点。
+     */
+    open val effectLabel: String?
+        get() = (def as? KeyDef.Appearance.Text)?.displayText?.takeIf { it.isNotBlank() }
+
     internal var statisticsKeyLabel: String? = null
     internal var onStatisticsPress: ((KeyView) -> Unit)? = null
     internal var stickyModifier: StickyModifier? = null
@@ -1007,6 +1015,15 @@ open class TextKeyView(
         setTypeface(typeface, def.textStyle)
         setTextColor(resolveTextColor(theme.mainTextColorFor(def)))
     }
+
+    /**
+     * 字粒特效取「当前实际显示」的主标签，而不是构造时的 [def] 文本：
+     * 字母键在 Shift/Caps 下由 [TextKeyboard.updateAlphabetKeys] 改写 `mainText`，
+     * 直接读 def 会散出与键面不一致的大小写。
+     */
+    override val effectLabel: String?
+        get() = mainText.text?.toString()?.takeIf { it.isNotBlank() }
+            ?: super.effectLabel
 
     init {
         appearanceView.apply {

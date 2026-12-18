@@ -474,8 +474,17 @@ class KeyEffectView @JvmOverloads constructor(
 
     /**
      * 按键触发入口。坐标是相对本 View 的按键中心点。
+     *
+     * [label] 是该键的键面文字，供 `render.kind = "glyph"` 的字粒四散使用；
+     * 图标键等无文字键传 null。
      */
-    fun onKeyHit(centerX: Float, centerY: Float, keyWidth: Float, keyHeight: Float) {
+    fun onKeyHit(
+        centerX: Float,
+        centerY: Float,
+        keyWidth: Float,
+        keyHeight: Float,
+        label: String? = null
+    ) {
         if (Color.alpha(accentColor) == 0) return
         // 固定包永远生效；随机模式只从「启用且未固定」的包里抽一组。
         val pinnedRules = EffectStore.pinnedKeyVisualRules(context)
@@ -490,7 +499,10 @@ class KeyEffectView @JvmOverloads constructor(
             groups.flatten()
         }
         if (rules.isNotEmpty()) {
-            handlePackageKeyHit(rules, centerX, centerY, keyWidth, keyHeight, SystemClock.uptimeMillis())
+            handlePackageKeyHit(
+                rules, centerX, centerY, keyWidth, keyHeight,
+                SystemClock.uptimeMillis(), label
+            )
             return
         }
         if (style == KeyEffectStyle.OFF) return
@@ -633,7 +645,8 @@ class KeyEffectView @JvmOverloads constructor(
         centerY: Float,
         keyWidth: Float,
         keyHeight: Float,
-        now: Long
+        now: Long,
+        label: String? = null
     ) {
         val scale = max(keyWidth, keyHeight)
         var needFrame = false
@@ -642,7 +655,7 @@ class KeyEffectView @JvmOverloads constructor(
             if (rule is ParticleRuleSpec) {
                 val state = particleRenderer.spawn(
                     rule, centerX, centerY, keyWidth, keyHeight,
-                    accentColor, now, speedFactor, density
+                    accentColor, now, speedFactor, density, label
                 )
                 effectParticles.add(state)
                 if (effectParticles.size > 24) effectParticles.removeAt(0)

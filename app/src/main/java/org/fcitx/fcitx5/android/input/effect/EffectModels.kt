@@ -200,7 +200,7 @@ data class TrailRuleSpec(
     val layers: List<TrailLayerSpec>
 ) : EffectRuleSpec
 
-/** 按键粒子特效（指尖生花、星尘、水花、涟漪、零零星星、心有灵犀）。 */
+/** 按键粒子特效（指尖生花、星尘、水花、涟漪、零零星星、心有灵犀、字粒四散）。 */
 data class ParticleRuleSpec(
     override val event: String,
     val durationMs: Long,
@@ -419,7 +419,7 @@ object EffectParser {
             minTwinkleStrokePx = render.num("minTwinkleStrokePx") ?: 1.5f
         )
         if (spec.durationMs <= 0L) throw EffectFormatException("$where.durationMs 必须大于 0")
-        if (spec.renderKind !in setOf("petal", "dot", "ring", "twinkle", "heart")) {
+        if (spec.renderKind !in setOf("petal", "dot", "ring", "twinkle", "heart", "glyph")) {
             throw EffectFormatException("$where.render.kind 不支持：${spec.renderKind}")
         }
         if (spec.motionType !in setOf("radial", "vector")) {
