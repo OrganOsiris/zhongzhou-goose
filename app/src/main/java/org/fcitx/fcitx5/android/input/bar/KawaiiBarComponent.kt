@@ -61,6 +61,7 @@ import org.fcitx.fcitx5.android.input.bar.ui.IdleUi
 import org.fcitx.fcitx5.android.input.bar.ui.TitleUi
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fcitx.fcitx5.android.input.dialog.VoiceInputPickerDialog
+import org.fcitx.fcitx5.android.input.effect.EffectStore
 import org.fcitx.fcitx5.android.input.config.ButtonIconFile
 import org.fcitx.fcitx5.android.input.config.ButtonsLayoutConfig
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
@@ -888,13 +889,17 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             titleUi.removeExtension()
         }
         val prefs = AppPrefs.getInstance()
+        val toolbarRule = EffectStore.toolbarRule(
+            context,
+            ThemeManager.prefs.toolbarEffectRandomEnabled.getValue()
+        )
         val slideFrom = when {
-            prefs.advanced.disableAnimation.getValue() || !prefs.keyboard.toolbarCandidateAnimation.getValue() -> 0
+            prefs.advanced.disableAnimation.getValue() || toolbarRule == null -> 0
             from == KawaiiBarStateMachine.State.Idle && state == KawaiiBarStateMachine.State.Candidate -> -1
             from == KawaiiBarStateMachine.State.Candidate && state == KawaiiBarStateMachine.State.Idle -> 1
             else -> 0
         }
-        pages.showPage(index, slideFrom)
+        pages.showPage(index, slideFrom, toolbarRule?.durationMs ?: 0L)
     }
 
     override val view: FrameLayout get() = pages

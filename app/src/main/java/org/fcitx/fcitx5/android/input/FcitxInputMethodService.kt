@@ -1235,8 +1235,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             return if (it.commitText(text, 1)) CommitRequestResult.REQUEST_ACCEPTED else CommitRequestResult.REQUEST_REJECTED
         }
         val ic = currentInputConnection ?: return CommitRequestResult.NO_CONNECTION
-        val landedEnabled = EffectStore.hasLandedEffect(applicationContext) ||
-            ThemeManager.prefs.landedEffectEnabled.getValue()
+        val landedEnabled = EffectStore.hasLandedEffect(applicationContext)
         val effectEditor = if (text.isNotEmpty() && landedEnabled &&
             canShowTypingEffects()) editorSession.capture() else null
         var accepted = false

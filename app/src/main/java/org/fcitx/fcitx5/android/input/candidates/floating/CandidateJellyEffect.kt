@@ -19,6 +19,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
+import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.effect.EffectStore
 import org.fcitx.fcitx5.android.input.effect.TransformRuleSpec
 import kotlin.math.abs
@@ -68,7 +69,8 @@ class CandidateJellyEffect(
 
     /** 展开时触发一次回弹。没有启用的 candidate.show 规则时不处理。 */
     fun start() {
-        val rule = EffectStore.transformRule(view.context, "candidate.show") ?: return
+        val random = ThemeManager.prefs.candidateEffectRandomEnabled.getValue()
+        val rule = EffectStore.transformRule(view.context, "candidate.show", random) ?: return
         showRule = rule
         moveAnimator?.cancel()
         moveDeformation = 0f
@@ -91,7 +93,8 @@ class CandidateJellyEffect(
      */
     fun startMove(dx: Float, dy: Float) {
         if (view.width <= 0 || view.height <= 0) return
-        val rule = EffectStore.transformRule(view.context, "candidate.move") ?: return
+        val random = ThemeManager.prefs.candidateEffectRandomEnabled.getValue()
+        val rule = EffectStore.transformRule(view.context, "candidate.move", random) ?: return
         moveRule = rule
         val minAxis = view.resources.displayMetrics.density * rule.minAxisDp
         val hasX = abs(dx) >= minAxis

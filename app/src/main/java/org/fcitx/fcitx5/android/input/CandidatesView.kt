@@ -28,6 +28,7 @@ import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
+import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.candidates.applyFloatingCandidateWindowStyle
 import org.fcitx.fcitx5.android.input.candidates.floating.CandidateFrameTransition
 import org.fcitx.fcitx5.android.input.candidates.floating.CandidateJellyEffect
@@ -75,23 +76,15 @@ class CandidatesView(
 
     // 候选窗动效偏好
     private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
-    private val candidateFollowAnimEnabled by candidatesPrefs.candidateFollowAnimEnabled
-    private val candidateFollowAnimDuration by candidatesPrefs.candidateFollowAnimDuration
 
     /**
-     * 跟随光标平滑移动已并入 JSON 特效包。
-     * 只要存在 follow 规则包，就以包的启用状态和 durationMs 为准（内置包为 90ms）；
-     * 没有 follow 包时才回退到旧偏好，兼容未导入特效包的老配置。
+     * 跟随光标平滑移动来自导入的 candidate.follow 规则包；未导入或未启用时直接跳到
+     * 目标位置，不内置任何过渡动画。随机开启时只在候选窗动画分组内抽取。
      */
-    private val followEnabled: Boolean
-        get() = if (EffectStore.hasFollowRulePackage(context)) {
-            EffectStore.followRule(context) != null
-        } else {
-            candidateFollowAnimEnabled
-        }
-
-    private val followDurationMs: Int
-        get() = EffectStore.followRule(context)?.durationMs?.toInt() ?: candidateFollowAnimDuration
+    private fun currentFollowRule() = EffectStore.followRule(
+        context,
+        ThemeManager.prefs.candidateEffectRandomEnabled.getValue()
+    )
 
     /** 柔性形变控制器（形变规则来自导入的特效包） */
     private var jellyEffect: CandidateJellyEffect? = null
@@ -438,7 +431,8 @@ class CandidatesView(
         followClipW = placement.width
         followClipH = placement.height
 
-        if (followEnabled && placement.width > 0 && placement.height > 0) {
+        val followRule = currentFollowRule()
+        if (followRule != null && placement.width > 0 && placement.height > 0) {
             // 虎壳算法：以当前 translation 为 from，新落点为 to，启动连续 ease-out 过渡
             val from = CandidatePoint(translationX.roundToInt(), translationY.roundToInt())
             val target = CandidatePoint(x - left, y - this.top)
@@ -455,7 +449,9 @@ class CandidatesView(
             }
             positionInitialized = true
             hasCandidatePlacement = placement.width > 0 && placement.height > 0
-            frameTransition.start(from, target, SystemClock.uptimeMillis(), followDurationMs)
+            frameTransition.start(
+                from, target, SystemClock.uptimeMillis(), followRule.durationMs.toInt()
+            )
             if (!followAnimRunning) {
                 followAnimRunning = true
                 removeCallbacks(followFrameCallback)

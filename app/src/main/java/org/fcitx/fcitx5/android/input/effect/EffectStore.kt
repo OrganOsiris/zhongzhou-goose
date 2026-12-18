@@ -6,6 +6,10 @@ package org.fcitx.fcitx5.android.input.effect
 
 import android.content.Context
 import java.io.File
+import kotlin.random.Random
+
+/** 特效包在设置页中的归属分组；随机开关只作用于同一分组内的特效包。 */
+enum class EffectGroup { KEY, CANDIDATE, TOOLBAR, LANDED }
 
 /**
  * 特效包存储：用户导入的 JSON 特效包放在应用私有目录，启用状态保存在 SharedPreferences。
@@ -171,15 +175,61 @@ object EffectStore {
         setPinned(context, id, false)
     }
 
-    /** 查找指定事件的第一条形变规则（按导入顺序）。 */
-    fun transformRule(context: Context, event: String): TransformRuleSpec? {
-        for (pkg in enabledPackages(context)) {
-            for (rule in pkg.rules) {
-                if (rule is TransformRuleSpec && rule.event == event) return rule
+    /** 特效包所属分组：按包内全部规则的类型归类，保证一个包只属于一个分组。 */
+    fun groupOf(pkg: EffectPackage): EffectGroup {
+        if (pkg.rules.isEmpty()) return EffectGroup.KEY
+        return when {
+            pkg.rules.all { it is FollowRuleSpec || it.event.startsWith("candidate.") } ->
+                EffectGroup.CANDIDATE
+            pkg.rules.all { it is ToolbarRuleSpec || it.event.startsWith("toolbar.") } ->
+                EffectGroup.TOOLBAR
+            pkg.rules.all { it is LandedRuleSpec } -> EffectGroup.LANDED
+            else -> EffectGroup.KEY
+        }
+    }
+
+    /**
+     * 在同一分组内解析规则。
+     *
+     * 开启随机时：固定（pin）包优先且始终生效，不进入随机池；否则从本组已启用且
+     * 未固定的匹配包中随机抽一个。关闭随机时按导入顺序取第一条已启用匹配规则。
+     */
+    private fun selectRule(
+        context: Context,
+        group: EffectGroup,
+        random: Boolean,
+        predicate: (EffectRuleSpec) -> Boolean
+    ): EffectRuleSpec? {
+        val enabled = enabledPackages(context)
+        if (random) {
+            val pinned = pinnedIds(context)
+            for (pkg in enabled) {
+                if (pkg.id !in pinned || groupOf(pkg) != group) continue
+                pkg.rules.firstOrNull(predicate)?.let { return it }
             }
+            val pool = enabled.filter { pkg ->
+                groupOf(pkg) == group && pkg.id !in pinned && pkg.rules.any(predicate)
+            }
+            if (pool.isNotEmpty()) {
+                return pool[Random.nextInt(pool.size)].rules.first(predicate)
+            }
+        }
+        for (pkg in enabled) {
+            val rule = pkg.rules.firstOrNull(predicate) ?: continue
+            return rule
         }
         return null
     }
+
+    /** 查找指定事件的形变规则；random 开启时只在候选窗动画分组内随机抽取。 */
+    fun transformRule(
+        context: Context,
+        event: String,
+        random: Boolean = false
+    ): TransformRuleSpec? =
+        selectRule(context, EffectGroup.CANDIDATE, random) {
+            it is TransformRuleSpec && it.event == event
+        } as? TransformRuleSpec
 
     /** 当前启用的全部轨迹类规则（按键特效）。 */
     fun trailRules(context: Context): List<TrailRuleSpec> {
@@ -229,23 +279,11 @@ object EffectStore {
         return groups
     }
 
-    /** 落字规则：固定包优先，其次是启用包中的第一条。 */
-    fun landedRule(context: Context): LandedRuleSpec? {
-        val pinned = pinnedIds(context)
-        val packages = enabledPackages(context)
-        for (pkg in packages) {
-            if (pkg.id !in pinned) continue
-            val rule = pkg.rules.firstOrNull { it is LandedRuleSpec } ?: continue
-            return rule as LandedRuleSpec
-        }
-        for (pkg in packages) {
-            val rule = pkg.rules.firstOrNull { it is LandedRuleSpec } ?: continue
-            return rule as LandedRuleSpec
-        }
-        return null
-    }
+    /** 上屏（落字）规则：随机开启时从上屏特效分组随机抽取，固定包优先。 */
+    fun landedRule(context: Context, random: Boolean = false): LandedRuleSpec? =
+        selectRule(context, EffectGroup.LANDED, random) { it is LandedRuleSpec } as? LandedRuleSpec
 
-    /** 是否有任何启用的落字特效包（用于决定是否捕获上屏编辑器）。 */
+    /** 是否有任何启用的上屏特效包（用于决定是否捕获上屏编辑器）。 */
     fun hasLandedEffect(context: Context): Boolean = landedRule(context) != null
 
     /** 是否存在任何 follow 规则包（含已停用）：有则以 JSON 为跟随动画的唯一数据源。 */
@@ -258,21 +296,11 @@ object EffectStore {
         }
     }
 
-    fun followRule(context: Context): FollowRuleSpec? {
-        for (pkg in enabledPackages(context)) {
-            for (rule in pkg.rules) {
-                if (rule is FollowRuleSpec) return rule
-            }
-        }
-        return null
-    }
+    /** 候选窗跟随规则：随机开启时从候选窗动画分组随机抽取，固定包优先。 */
+    fun followRule(context: Context, random: Boolean = false): FollowRuleSpec? =
+        selectRule(context, EffectGroup.CANDIDATE, random) { it is FollowRuleSpec } as? FollowRuleSpec
 
-    fun toolbarRule(context: Context): ToolbarRuleSpec? {
-        for (pkg in enabledPackages(context)) {
-            for (rule in pkg.rules) {
-                if (rule is ToolbarRuleSpec) return rule
-            }
-        }
-        return null
-    }
+    /** 工具栏与候选栏切换规则：随机开启时从工具栏与候选栏分组随机抽取，固定包优先。 */
+    fun toolbarRule(context: Context, random: Boolean = false): ToolbarRuleSpec? =
+        selectRule(context, EffectGroup.TOOLBAR, random) { it is ToolbarRuleSpec } as? ToolbarRuleSpec
 }

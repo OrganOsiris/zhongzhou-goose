@@ -3190,18 +3190,13 @@ class InputView(
 
     internal fun showLandedEffect(text: String) {
         if (!windowManager.view.isShown) return
-        // 落字已并入 JSON 特效体系：启用的落字包提供参数；没有包时回退到旧偏好。
-        val rule = EffectStore.landedRule(context)
+        // 落字完全由导入的 JSON 特效包驱动；没有启用的落字规则时不播放。
+        val rule = EffectStore.landedRule(
+            context,
+            ThemeManager.prefs.landedEffectRandomEnabled.getValue()
+        )
         keyEffects.landedRule = rule
-        if (rule == null) {
-            val prefs = ThemeManager.prefs
-            keyEffects.landedDirection = prefs.landedEffectDirection.getValue()
-            keyEffects.landedSizeFactor = prefs.landedEffectSize.getValue() / 100f
-            keyEffects.landedSpeedFactor = prefs.landedEffectSpeed.getValue() / 100f
-            keyEffects.landedAllowHan = prefs.landedAllowHan.getValue()
-            keyEffects.landedAllowAlpha = prefs.landedAllowAlpha.getValue()
-            keyEffects.landedAllowSymbol = prefs.landedAllowSymbol.getValue()
-        }
+        if (rule == null) return
         keyEffects.accentColor = typingEffectColor()
         keyEffects.onCommitText(text)
     }

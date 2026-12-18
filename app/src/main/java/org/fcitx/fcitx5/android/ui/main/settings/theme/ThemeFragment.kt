@@ -541,7 +541,8 @@ class ThemeFragment : Fragment() {
     private fun isEffectPreferenceKey(key: String): Boolean =
         key.startsWith("key_effect_") || key.startsWith("landed_") || key.startsWith("key_jelly_") ||
             key.startsWith("candidate_jelly_") || key.startsWith("candidate_follow_anim_") ||
-            key == "toolbar_candidate_animation"
+            key.startsWith("candidate_effect_") || key.startsWith("toolbar_effect_") ||
+            key == "toolbar_candidate_animation" || key == "effect_package_import"
 
     /** 「主题库」标签里皮肤亮暗分节的偏好键（PREFERENCE_KEYS 映射后的键名）。 */
     private val SKIN_APPEARANCE_KEYS = setOf(

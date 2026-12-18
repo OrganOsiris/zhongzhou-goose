@@ -71,7 +71,10 @@ class ThemeSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
         }
         // 特效/柔性反馈已拆到独立页（见 EffectsSettingsFragment），皮肤亮暗已拆到
         // SkinAppearanceFragment，都不再重复挂；这里排除键前缀/键名防止兜底行冒出来。
-        val effectPrefixes = listOf("key_effect_", "landed_", "key_jelly_")
+        val effectPrefixes = listOf(
+            "key_effect_", "landed_", "key_jelly_",
+            "candidate_effect_", "toolbar_effect_",
+        )
         val skinAppearanceKeys = setOf(
             prefs.followSystemDayNightTheme.key, prefs.lightModeTheme.key,
             prefs.darkModeTheme.key, prefs.randomThemeOnShow.key,

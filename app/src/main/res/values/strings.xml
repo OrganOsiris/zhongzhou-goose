@@ -316,7 +316,7 @@
     <string name="theme_style_candidate_area">工具栏与候选区</string>
     <string name="theme_style_panels">面板与导航栏</string>
     <string name="theme_style_typing_effects">打字特效</string>
-    <string name="theme_style_landed_effects">落字特效</string>
+    <string name="theme_style_landed_effects">上屏特效</string>
     <string name="theme_fixed_light">固定亮色</string>
     <string name="theme_fixed_dark">固定暗色</string>
     <string name="theme_fixed_light_summary">当前固定为亮色皮肤，点按可切换为暗色</string>
@@ -1254,6 +1254,7 @@
     <string name="effects_toolbar_animation">工具栏与候选栏</string>
     <string name="effects_packages_title">特效包</string>
     <!-- 随机特效与导入特效合并后的分组标题 -->
+    <string name="effects_import_group_title">导入特效</string>
     <string name="effects_group_title">特效（随机 / 导入 / 固定）</string>
     <string name="effects_package_import">导入特效 JSON</string>
     <string name="effects_package_import_summary">选择 *.fx.json 文件，导入后自动启用</string>
@@ -1483,6 +1484,8 @@
     <string name="key_effect_random_enabled">随机使用特效</string>
     <string name="key_effect_random_summary">每次按键从已启用的特效中随机选一种</string>
     <string name="effects_key_effect_title">按键特效</string>
+    <string name="effects_random_enabled">随机使用特效</string>
+    <string name="effects_random_summary">每次触发时从本组已启用的特效中随机选一种</string>
     <string name="key_effect_custom_color_enabled">使用自定义光效颜色</string>
     <string name="key_effect_custom_color">光效颜色</string>
     <string name="key_effect_custom_color_summary">ARGB 十六进制，如 #FF9AD8FF</string>

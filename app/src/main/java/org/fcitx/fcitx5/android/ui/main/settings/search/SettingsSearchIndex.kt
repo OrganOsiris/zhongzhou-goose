@@ -216,12 +216,6 @@ object SettingsSearchIndex {
         R.string.candidates_orientation to "candidates_window_orientation",
         R.string.candidates_window_min_width to "candidates_window_min_width",
         R.string.candidate_highlight_radius to "candidate_highlight_radius",
-        R.string.candidate_jelly_enabled to "candidate_jelly_enabled",
-        R.string.candidate_jelly_move_enabled to "candidate_jelly_move_enabled",
-        R.string.candidate_jelly_strength to "candidate_jelly_strength",
-        R.string.candidate_jelly_duration to "candidate_jelly_duration",
-        R.string.candidate_follow_anim_enabled to "candidate_follow_anim_enabled",
-        R.string.candidate_follow_anim_duration to "candidate_follow_anim_duration",
         R.string.physical_keyboard_horizontal_candidate_bar to
             "physical_keyboard_horizontal_candidate_bar",
 
@@ -483,84 +477,20 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             R.string.effects_title, P_THEME,
             listOf("effects", "animation", "特效", "动画", "动效", "texiao", "donghua"),
-            // 用打字特效开关当落点：主题页据此把标签切到「特效动画」并滚到该项。
-            route = SettingsRoute.Theme, preferenceKey = "key_effect_enabled"
-        ),
-        SettingsSearchEntry(
-            R.string.key_effect_enable, P_EFFECTS, listOf("打字特效", "按键特效"),
-            route = SettingsRoute.Theme, preferenceKey = "key_effect_enabled",
-        ),
-        SettingsSearchEntry(
-            R.string.key_effect_style, P_EFFECTS, listOf("打字特效", "按键特效"),
-            route = SettingsRoute.Theme, preferenceKey = "key_effect_style",
+            // 用始终存在的「导入特效」入口当落点：主题页据此把标签切到「特效动画」并滚到该项。
+            route = SettingsRoute.Theme, preferenceKey = "effect_package_import"
         ),
         SettingsSearchEntry(
             R.string.key_effect_random_enabled, P_EFFECTS, listOf("随机", "特效", "按键特效"),
             route = SettingsRoute.Theme, preferenceKey = "key_effect_random_enabled",
         ),
         SettingsSearchEntry(
-            R.string.key_effect_speed, P_EFFECTS, listOf("打字特效", "按键特效"),
-            route = SettingsRoute.Theme, preferenceKey = "key_effect_speed",
-        ),
-        SettingsSearchEntry(
-            R.string.key_effect_density, P_EFFECTS, listOf("打字特效", "按键特效"),
-            route = SettingsRoute.Theme, preferenceKey = "key_effect_density",
-        ),
-        SettingsSearchEntry(
-            R.string.key_effect_custom_color_enabled, P_EFFECTS, listOf("打字特效", "按键特效"),
+            R.string.key_effect_custom_color_enabled, P_EFFECTS, listOf("打字特效", "按键特效", "光效颜色"),
             route = SettingsRoute.Theme, preferenceKey = "key_effect_custom_color_enabled",
         ),
         SettingsSearchEntry(
-            R.string.key_effect_custom_color, P_EFFECTS, listOf("打字特效", "按键特效"),
+            R.string.key_effect_custom_color, P_EFFECTS, listOf("打字特效", "按键特效", "光效颜色"),
             route = SettingsRoute.Theme, preferenceKey = "key_effect_custom_color",
-        ),
-        SettingsSearchEntry(
-            R.string.landed_effect_enable, P_EFFECTS, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_effect_enabled",
-        ),
-        SettingsSearchEntry(
-            R.string.landed_effect_direction, P_EFFECTS, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_effect_direction",
-        ),
-        SettingsSearchEntry(
-            R.string.landed_effect_size, P_EFFECTS, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_effect_size",
-        ),
-        SettingsSearchEntry(
-            R.string.landed_effect_speed, P_EFFECTS, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_effect_speed",
-        ),
-        SettingsSearchEntry(
-            R.string.landed_allow_han, P_EFFECTS, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_allow_han",
-        ),
-        SettingsSearchEntry(
-            R.string.landed_allow_alpha, P_EFFECTS, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_allow_alpha",
-        ),
-        SettingsSearchEntry(
-            R.string.landed_allow_symbol, P_EFFECTS, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_allow_symbol",
-        ),
-        SettingsSearchEntry(
-            R.string.key_jelly_enable, P_EFFECTS, listOf("柔性反馈", "按键果冻"),
-            route = SettingsRoute.Theme, preferenceKey = "key_jelly_enabled",
-        ),
-        SettingsSearchEntry(
-            R.string.key_jelly_scale, P_EFFECTS, listOf("柔性反馈", "按键果冻"),
-            route = SettingsRoute.Theme, preferenceKey = "key_jelly_scale",
-        ),
-        SettingsSearchEntry(
-            R.string.key_jelly_duration, P_EFFECTS, listOf("柔性反馈", "按键果冻"),
-            route = SettingsRoute.Theme, preferenceKey = "key_jelly_duration",
-        ),
-        SettingsSearchEntry(
-            R.string.key_jelly_tilt, P_EFFECTS, listOf("柔性反馈", "按键果冻"),
-            route = SettingsRoute.Theme, preferenceKey = "key_jelly_tilt",
-        ),
-        SettingsSearchEntry(
-            R.string.key_jelly_bg_squash, P_EFFECTS, listOf("柔性反馈", "按键果冻"),
-            route = SettingsRoute.Theme, preferenceKey = "key_jelly_bg_squash",
         ),
         SettingsSearchEntry(
             R.string.move_main_text_for_alt_label, P_THEME,
@@ -820,12 +750,6 @@ object SettingsSearchIndex {
             ),
             route = keyboard(TOOLBAR)
         ),
-        // 工具栏与候选栏的切换属于动效，2026-12-14 起归入「主题 → 特效动画」。
-        SettingsSearchEntry(
-            R.string.toolbar_candidate_animation, P_EFFECTS,
-            listOf("工具栏动画", "候选栏动画", "滑动切换", "toolbar animation"),
-            route = SettingsRoute.Theme,
-        ),
         // 候选栏样式 2026-12-15 起从「输入设置」并入「虚拟键盘」
         SettingsSearchEntry(
             R.string.keyboard_category_candidate, P_KEYBOARD,
@@ -982,37 +906,6 @@ object SettingsSearchIndex {
             R.string.candidate_highlight_radius, P_KEYBOARD,
             listOf("highlight", "高亮圆角", "选中圆角", "gaoliang"),
             route = SettingsRoute.CandidatesWindow
-        ),
-        /* ===== Android：候选窗动画（已并入「主题 → 特效动画」） ===== */
-        SettingsSearchEntry(
-            R.string.candidate_jelly_enabled, P_EFFECTS,
-            listOf("jelly", "candidate animation", "候选窗动效", "柔性形变", "弹出动画"),
-            route = SettingsRoute.Theme
-        ),
-        SettingsSearchEntry(
-            R.string.candidate_jelly_move_enabled, P_EFFECTS,
-            listOf("move jelly", "位移形变", "位移动效", "跟随形变", "移动动画"),
-            route = SettingsRoute.Theme
-        ),
-        SettingsSearchEntry(
-            R.string.candidate_follow_anim_enabled, P_EFFECTS,
-            listOf("caret following", "smooth", "跟随光标", "平滑移动", "smoothstep"),
-            route = SettingsRoute.Theme
-        ),
-        SettingsSearchEntry(
-            R.string.candidate_jelly_strength, P_EFFECTS,
-            listOf("deformation", "形变强度", "幅度"),
-            route = SettingsRoute.Theme
-        ),
-        SettingsSearchEntry(
-            R.string.candidate_jelly_duration, P_EFFECTS,
-            listOf("bounce duration", "回弹时长"),
-            route = SettingsRoute.Theme
-        ),
-        SettingsSearchEntry(
-            R.string.candidate_follow_anim_duration, P_EFFECTS,
-            listOf("movement duration", "移动时长"),
-            route = SettingsRoute.Theme
         ),
         SettingsSearchEntry(
             R.string.physical_keyboard_horizontal_candidate_bar, P_KEYBOARD,
