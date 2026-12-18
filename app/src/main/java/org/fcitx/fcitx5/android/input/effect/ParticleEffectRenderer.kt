@@ -12,9 +12,16 @@ import kotlin.random.Random
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+/** 粒子飞行曲线编号，含义见 [ParticleEffectRenderer] 的 curveAt。 */
+private const val CURVE_QUAD_OUT = 0
+private const val CURVE_CUBIC_OUT = 1
+private const val CURVE_OUT_BACK = 2
+private const val CURVE_SPRING = 3
 
 data class ParticleInstance(
     val x: Float,
@@ -23,7 +30,11 @@ data class ParticleInstance(
     val vy: Float,
     val size: Float,
     val angle: Float,
-    val spin: Float
+    val spin: Float,
+    /** 飞行曲线编号：0 二次缓出 / 1 三次缓出 / 2 冲过再回落 / 3 弹簧。 */
+    val curve: Int,
+    /** 出发延迟（毫秒）：错峰让粒子陆续飞出，而不是一圈齐步走。 */
+    val delayMs: Float
 )
 
 class ActiveParticleState(
@@ -104,9 +115,47 @@ class ParticleEffectRenderer {
                 else -> 0f
             }
             val spin = rule.spinMin + r.nextFloat() * (rule.spinMax - rule.spinMin)
-            particles.add(ParticleInstance(x, y, vx, vy, size, initialAngle, spin))
+            val curve = when (rule.motionCurve) {
+                "easeOutBack" -> CURVE_OUT_BACK
+                "spring" -> CURVE_SPRING
+                // mixed：每个粒子随机抽一条曲线（不含兼容用的二次缓出），
+                // 让同一次散开里既有弹出去的、也有冲过头回落的，节奏不再齐步走。
+                "mixed" -> 1 + r.nextInt(3)
+                else -> CURVE_QUAD_OUT
+            }
+            val delayMs = if (rule.motionStagger > 0f) {
+                r.nextFloat() * rule.motionStagger * durationMs
+            } else {
+                0f
+            }
+            particles.add(ParticleInstance(x, y, vx, vy, size, initialAngle, spin, curve, delayMs))
         }
         return ActiveParticleState(rule, now, durationMs, particles, color, label)
+    }
+
+    /**
+     * 粒子在某一帧的归一化飞行进度（0~1），已扣除该粒子的错峰延迟。
+     * 位置与缩放都按它推进，透明度仍按整条特效的全局进度淡出。
+     */
+    private fun particleProgress(state: ActiveParticleState, p: ParticleInstance, now: Long): Float {
+        val elapsed = (now - state.bornAt).toFloat() - p.delayMs
+        return (elapsed / state.durationMs).coerceIn(0f, 1f)
+    }
+
+    /**
+     * 粒子飞行的速度曲线，参考 Atrium 的 motion 词汇（native/core/motion.h）：
+     * EaseOut 快速起步柔和收尾、EaseOutBack 冲过终点再轻轻回落、欠阻尼弹簧带一次回弹。
+     * 这样一圈粒子不再是同一条曲线下的匀速铺开。
+     */
+    private fun curveAt(kind: Int, t: Float): Float = when (kind) {
+        CURVE_CUBIC_OUT -> 1f - (1f - t) * (1f - t) * (1f - t)
+        CURVE_OUT_BACK -> {
+            val u = t - 1f
+            // 与 Atrium 相同的 overshoot 常数 1.70158（终点外约 10%）
+            1f + 2.70158f * u * u * u + 1.70158f * u * u
+        }
+        CURVE_SPRING -> 1f - exp(-5.5f * t) * cos(8.5f * t)
+        else -> 1f - (1f - t) * (1f - t)
     }
 
     fun draw(canvas: Canvas, state: ActiveParticleState, now: Long, viewHeight: Float) {
@@ -118,20 +167,20 @@ class ParticleEffectRenderer {
         val color = state.tint
         when (rule.renderKind) {
             "petal", "dot" -> {
-                val ease = 1f - (1f - t) * (1f - t)
                 val a = (alphaBase * (1f - t * rule.alphaExtraDecay)).toInt().coerceIn(0, 255)
                 paint.style = Paint.Style.FILL
                 paint.color = withAlpha(color, a)
-                val szFactor = (1f - t * rule.shrink).coerceAtLeast(0f)
                 for (p in state.particles) {
+                    val pt = particleProgress(state, p, now)
+                    val ease = curveAt(p.curve, pt)
                     val x = p.x + p.vx * ease
                     val y = p.y + p.vy * ease
-                    val sz = p.size * szFactor
+                    val sz = p.size * (1f - pt * rule.shrink).coerceAtLeast(0f)
                     if (rule.renderKind == "petal") {
                         val saved = canvas.save()
                         try {
                             canvas.translate(x, y)
-                            canvas.rotate((p.angle + p.spin * t * 100f) * 180f / PI.toFloat())
+                            canvas.rotate((p.angle + p.spin * pt * 100f) * 180f / PI.toFloat())
                             canvas.drawOval(-sz, -sz * rule.aspect, sz, sz * rule.aspect, paint)
                         } finally {
                             canvas.restoreToCount(saved)
@@ -164,10 +213,11 @@ class ParticleEffectRenderer {
                 }
             }
             "heart" -> {
-                val ease = 1f - (1f - t) * (1f - t)
                 paint.style = Paint.Style.FILL
                 paint.color = withAlpha(color, alphaBase)
                 for (p in state.particles) {
+                    val pt = particleProgress(state, p, now)
+                    val ease = curveAt(p.curve, pt)
                     val x = p.x + p.vx * ease
                     val y = p.y + p.vy * ease
                     val s = p.size * 0.5f
@@ -186,26 +236,27 @@ class ParticleEffectRenderer {
                 val label = state.label
                 if (label.isNullOrEmpty()) {
                     // 图标键等没有文字的键退回圆点，避免按键毫无反馈。
-                    val ease = 1f - (1f - t) * (1f - t)
                     val a = (alphaBase * (1f - t * rule.alphaExtraDecay)).toInt().coerceIn(0, 255)
                     paint.style = Paint.Style.FILL
                     paint.color = withAlpha(color, a)
-                    val szFactor = (1f - t * rule.shrink).coerceAtLeast(0f)
                     for (p in state.particles) {
+                        val pt = particleProgress(state, p, now)
+                        val ease = curveAt(p.curve, pt)
                         val x = p.x + p.vx * ease
                         val y = p.y + p.vy * ease
-                        canvas.drawCircle(x, y, p.size * szFactor * 0.5f, paint)
+                        val sz = p.size * (1f - pt * rule.shrink).coerceAtLeast(0f)
+                        canvas.drawCircle(x, y, sz * 0.5f, paint)
                     }
                     return
                 }
-                val ease = 1f - (1f - t) * (1f - t)
                 val a = (alphaBase * (1f - t * rule.alphaExtraDecay)).toInt().coerceIn(0, 255)
                 textPaint.color = withAlpha(color, a)
-                val szFactor = (1f - t * rule.shrink).coerceAtLeast(0f)
                 for (p in state.particles) {
+                    val pt = particleProgress(state, p, now)
+                    val ease = curveAt(p.curve, pt)
                     val x = p.x + p.vx * ease
                     val y = p.y + p.vy * ease
-                    val size = p.size * szFactor
+                    val size = p.size * (1f - pt * rule.shrink).coerceAtLeast(0f)
                     if (size <= 0.5f) continue
                     textPaint.textSize = size
                     // 用字形自身的度量把文字垂直居中到粒子中心。
@@ -214,7 +265,7 @@ class ParticleEffectRenderer {
                     val saved = canvas.save()
                     try {
                         canvas.translate(x, y)
-                        canvas.rotate((p.angle + p.spin * t * 100f) * 180f / PI.toFloat())
+                        canvas.rotate((p.angle + p.spin * pt * 100f) * 180f / PI.toFloat())
                         canvas.drawText(label, 0f, baseline, textPaint)
                     } finally {
                         canvas.restoreToCount(saved)

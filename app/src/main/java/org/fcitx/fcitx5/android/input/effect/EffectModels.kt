@@ -235,7 +235,15 @@ data class ParticleRuleSpec(
     val pulseBase: Float,
     val pulseAmp: Float,
     val twinkleStrokeHeightFactor: Float,
-    val minTwinkleStrokePx: Float
+    val minTwinkleStrokePx: Float,
+    /**
+     * 粒子飞行的速度曲线，取值见 `motion.curve`：
+     * `easeOut`（默认，二次缓出，兼容既有特效）/ `easeOutBack`（冲过头再回落）/
+     * `spring`（欠阻尼弹簧）/ `mixed`（每个粒子随机抽一条，让散开不再齐步走）。
+     */
+    val motionCurve: String,
+    /** 粒子出发的错峰比例（0~0.9，乘以时长）：让一圈粒子陆续飞出而不是同时起步。 */
+    val motionStagger: Float
 ) : EffectRuleSpec
 
 data class ArcBoltLayerSpec(val widthScale: Float, val alpha: Float)
@@ -416,7 +424,9 @@ object EffectParser {
             pulseBase = render.num("pulseBase") ?: 0.6f,
             pulseAmp = render.num("pulseAmp") ?: 1f,
             twinkleStrokeHeightFactor = render.num("twinkleStrokeHeightFactor") ?: 0.008f,
-            minTwinkleStrokePx = render.num("minTwinkleStrokePx") ?: 1.5f
+            minTwinkleStrokePx = render.num("minTwinkleStrokePx") ?: 1.5f,
+            motionCurve = motion.str("curve") ?: "easeOut",
+            motionStagger = (motion.num("stagger") ?: 0f).coerceIn(0f, 0.9f)
         )
         if (spec.durationMs <= 0L) throw EffectFormatException("$where.durationMs 必须大于 0")
         if (spec.renderKind !in setOf("petal", "dot", "ring", "twinkle", "heart", "glyph")) {
@@ -424,6 +434,9 @@ object EffectParser {
         }
         if (spec.motionType !in setOf("radial", "vector")) {
             throw EffectFormatException("$where.motion.type 不支持：${spec.motionType}")
+        }
+        if (spec.motionCurve !in setOf("easeOut", "easeOutBack", "spring", "mixed")) {
+            throw EffectFormatException("$where.motion.curve 不支持：${spec.motionCurve}")
         }
         return spec
     }
