@@ -485,9 +485,7 @@ void Engine::bindSession(bool noLearning, bool reuse, bool resetAscii) {
         if (noLearning) api_->set_option(session_, "ascii_mode", false);
         else setOption("ascii_mode", false);
     }
-    primeUserOptionCache();
     active_ = true;
-    flushNotifiedSaveOptions();
 }
 Snapshot Engine::begin(int64_t generation, const std::string& program, bool noLearning,
                        bool reuseAcrossApps, bool resetAscii) {
@@ -504,6 +502,7 @@ Snapshot Engine::begin(int64_t generation, const std::string& program, bool noLe
       if (started_ && !api_->is_maintenance_mode() && !deployFailed_.load()) {
         // Lua components can retain private context beyond clear_composition.
         // Do not carry that runtime across sensitive fields in either direction.
+        const bool sameEditorProgram = !program.empty() && program == sessionProgram_;
         const bool reuse = session_ && !noLearning && !sessionNoLearning_ &&
             (sameEditorProgram || reuseAcrossApps) && api_->find_session(session_);
         sessionProgram_ = program;
