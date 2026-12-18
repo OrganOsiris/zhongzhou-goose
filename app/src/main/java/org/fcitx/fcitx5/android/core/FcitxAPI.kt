@@ -66,16 +66,6 @@ interface FcitxAPI : FcitxImmediateState {
         Optional
     }
 
-    /**
-     * Queue an ordered event after earlier owner work. A positive ID is acknowledged only when
-     * the consumer handles its [FcitxEvent.InputBarrierEvent]; returning it does not imply delivery.
-     * IDs increase throughout one backend instance, including stop/start. Zero means unsupported.
-     * Cancellation or a stopped backend rejects admission. Never wait for the consumer on the owner.
-     */
-    suspend fun enqueueInputEventBarrier(): Long = 0
-
-    /** Synchronous invalidation prevents queued results reaching a different editor. */
-    fun invalidateInputSession(): Long = 0
     suspend fun startInputSession(generation: Long, program: String) {}
 
     /** Only the visible vertical T9 bar needs command-prefix information. */

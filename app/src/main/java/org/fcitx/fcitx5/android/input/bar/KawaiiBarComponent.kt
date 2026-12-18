@@ -454,6 +454,8 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     // Load buttons config from file or use default. The Status Area is opened by IdleUi's
     // fixed left-side control, so legacy "more" entries are excluded from the button row.
+    private var cachedButtonsConfig: ButtonsLayoutConfig? = null
+
     private fun loadButtonsConfig(reloadFromFile: Boolean = true): ButtonsLayoutConfig {
         val config = cachedButtonsConfig?.takeUnless { reloadFromFile } ?: run {
             val loaded = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()?.value ?: ButtonsLayoutConfig.default()

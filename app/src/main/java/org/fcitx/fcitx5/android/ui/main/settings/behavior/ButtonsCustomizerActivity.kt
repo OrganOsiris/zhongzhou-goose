@@ -574,46 +574,6 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
         }
     }
 
-    private fun selectTextProcessing(selected: (ConfigurableButton) -> Unit) {
-        lifecycleScope.launch {
-            try {
-                val configured = items.filterIsInstance<ListItem.ButtonItem>().map { it.button.id }.toSet()
-                val choices = JsServiceModeBinding.available(Locales.uiLanguageTag)
-                    .filter { choice ->
-                        JsServiceModeBinding.encode(choice.target.pluginId, choice.target.serviceId, choice.target.modeId) !in configured
-                    }
-                if (isFinishing || isDestroyed) return@launch
-                val genericAvailable = TextProcessingAction.id !in configured
-                if (!genericAvailable && choices.isEmpty()) {
-                    Toast.makeText(this@ButtonsCustomizerActivity, R.string.js_text_service_none, Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-                JsServiceModePicker.create(this@ButtonsCustomizerActivity, choices,
-                    includeDefault = genericAvailable,
-                ) { choice ->
-                    if (!isFinishing && !isDestroyed) {
-                        if (choice == null) {
-                            selected(ConfigurableButton(TextProcessingAction.id))
-                        } else {
-                            selected(ConfigurableButton(
-                                id = requireNotNull(JsServiceModeBinding.encode(
-                                    choice.target.pluginId, choice.target.serviceId, choice.target.modeId,
-                                )),
-                                label = choice.label,
-                            ))
-                        }
-                    }
-                }.show()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(this@ButtonsCustomizerActivity, R.string.js_text_service_none, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-
     private fun insertButton(position: Int, section: Section, button: ConfigurableButton) {
         if (button.id in configuredIds()) {
             Toast.makeText(this, R.string.edit_button_id_duplicate, Toast.LENGTH_SHORT).show()
