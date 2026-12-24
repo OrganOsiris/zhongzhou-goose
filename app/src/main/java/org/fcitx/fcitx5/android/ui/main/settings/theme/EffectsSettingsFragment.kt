@@ -24,6 +24,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceUi
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.effect.EffectAssets
 import org.fcitx.fcitx5.android.input.effect.EffectGroup
 import org.fcitx.fcitx5.android.input.effect.EffectPackage
 import org.fcitx.fcitx5.android.input.effect.EffectStore
@@ -284,8 +285,9 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
         toolbarGroup.removeAll()
         landedGroup.removeAll()
 
-        // 最上方独立分组：只放导入入口，所有类型的特效包都从这里导入。
+        // 最上方独立分组：放导入入口与图片素材目录状态（便于核对龙游等外置素材）。
         importGroup.addPreference(createImportPreference(ctx))
+        importGroup.addPreference(createAssetsPreference(ctx))
 
         val packages = EffectStore.all(ctx)
         val candidatePackages = packages.filter { EffectStore.groupOf(it) == EffectGroup.CANDIDATE }
@@ -342,6 +344,21 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
             importLauncher.launch(
                 arrayOf("application/javascript", "text/javascript", "text/plain", "*/*")
             )
+            true
+        }
+    }
+
+    /** 显示外置图片素材目录与就绪数量；点击可清空缓存重新载入（补放素材后无需重启）。 */
+    private fun createAssetsPreference(ctx: Context): Preference = Preference(ctx).apply {
+        key = "effect_assets_dir"
+        title = getString(R.string.effects_assets_dir_title)
+        summary = EffectAssets.statusSummary(ctx)
+        isIconSpaceReserved = false
+        isSingleLineTitle = false
+        setOnPreferenceClickListener {
+            EffectAssets.init(ctx)
+            summary = EffectAssets.statusSummary(ctx)
+            Toast.makeText(ctx, R.string.effects_assets_dir_reloaded, Toast.LENGTH_SHORT).show()
             true
         }
     }

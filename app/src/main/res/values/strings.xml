@@ -1295,6 +1295,8 @@
     <string name="effects_group_title">特效（随机 / 导入 / 固定）</string>
     <string name="effects_package_import">导入特效 JS</string>
     <string name="effects_package_import_summary">选择 *.fx.js 文件，导入后自动启用</string>
+    <string name="effects_assets_dir_title">图片素材目录（点击重新载入）</string>
+    <string name="effects_assets_dir_reloaded">已重新载入图片素材</string>
     <string name="effects_package_empty">暂无已导入特效</string>
     <string name="effects_package_enabled">已启用</string>
     <string name="effects_package_disabled">已停用</string>
