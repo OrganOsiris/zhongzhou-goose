@@ -26,11 +26,9 @@ object EffectAssets {
     private val safeName = Regex("[A-Za-z0-9_\\-/]{1,64}")
 
     fun init(context: Context) {
-        if (baseDir == null) {
-            baseDir = context.getExternalFilesDir(null)?.resolve("fx")
-            // 首次初始化时清掉“未找到”记录，方便用户后来补放素材
-            synchronized(this) { missing.clear() }
-        }
+        if (baseDir == null) baseDir = context.getExternalFilesDir(null)?.resolve("fx")
+        // 每次挂载特效层都重置“未找到”记录：用户中途补放素材后无需重启即可生效
+        synchronized(this) { missing.clear() }
     }
 
     @Synchronized
