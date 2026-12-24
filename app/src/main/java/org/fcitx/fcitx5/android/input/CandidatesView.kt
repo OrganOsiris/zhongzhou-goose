@@ -33,6 +33,11 @@ import org.fcitx.fcitx5.android.input.candidates.applyFloatingCandidateWindowSty
 import org.fcitx.fcitx5.android.input.candidates.floating.CandidateFrameTransition
 import org.fcitx.fcitx5.android.input.candidates.floating.CandidateJellyEffect
 import org.fcitx.fcitx5.android.input.candidates.floating.CandidatePoint
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import org.fcitx.fcitx5.android.input.effect.EffectGroup
+import org.fcitx.fcitx5.android.input.effect.EffectJsEngine
 import org.fcitx.fcitx5.android.input.effect.EffectStore
 import org.fcitx.fcitx5.android.input.candidates.floating.CursorFollowingPosition
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
@@ -78,13 +83,18 @@ class CandidatesView(
     private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
 
     /**
-     * 跟随光标平滑移动来自导入的 candidate.follow 规则包；未导入或未启用时直接跳到
+     * 跟随光标平滑移动来自导入的 candidate.follow JS 包；未导入或未启用时直接跳到
      * 目标位置，不内置任何过渡动画。随机开启时只在候选窗动画分组内抽取。
      */
-    private fun currentFollowRule() = EffectStore.followRule(
+    private fun currentFollowPackage() = EffectStore.packageForEvent(
         context,
+        EffectGroup.CANDIDATE,
+        "candidate.follow",
         ThemeManager.prefs.candidateEffectRandomEnabled.getValue()
     )
+
+    private fun JsonObject.floatValue(key: String): Float? =
+        (this[key] ?: return null)?.jsonPrimitive?.floatOrNull
 
     /** 柔性形变控制器（形变规则来自导入的特效包） */
     private var jellyEffect: CandidateJellyEffect? = null
@@ -431,16 +441,18 @@ class CandidatesView(
         followClipW = placement.width
         followClipH = placement.height
 
-        val followRule = currentFollowRule()
-        if (followRule != null && placement.width > 0 && placement.height > 0) {
-            // 虎壳算法：以当前 translation 为 from，新落点为 to，启动连续 ease-out 过渡
+        val followPkg = currentFollowPackage()
+        if (followPkg != null && placement.width > 0 && placement.height > 0) {
+            // 以当前 translation 为 from，新落点为 to；时长与缓动曲线由 JS 包提供
+            val plan = EffectJsEngine.plan(context, followPkg.id, "candidate.follow", "{}")
+            val durationMs = (plan?.floatValue("durationMs") ?: 90f).toInt().coerceIn(1, 5000)
             val from = CandidatePoint(translationX.roundToInt(), translationY.roundToInt())
             val target = CandidatePoint(x - left, y - this.top)
             val targetChanged =
                 positionInitialized && (target.x != followTargetX || target.y != followTargetY)
             followTargetX = target.x
             followTargetY = target.y
-            // 只有目标位置真的变了才触发位移动效，避免过渡中途重启动画
+            // 只有目标位置真的变了才触发位移形变，避免过渡中途重启动画
             if (hasCandidatePlacement && !disableAnimation && targetChanged) {
                 jellyEffect?.startMove(
                     (target.x - from.x).toFloat(),
@@ -449,9 +461,13 @@ class CandidatesView(
             }
             positionInitialized = true
             hasCandidatePlacement = placement.width > 0 && placement.height > 0
-            frameTransition.start(
-                from, target, SystemClock.uptimeMillis(), followRule.durationMs.toInt()
-            )
+            val pkgId = followPkg.id
+            frameTransition.start(from, target, SystemClock.uptimeMillis(), durationMs) { t ->
+                val sampled = EffectJsEngine.sample(
+                    context, pkgId, "candidate.follow", t.toDouble(), "{}"
+                )
+                sampled?.floatValue("eased") ?: t
+            }
             if (!followAnimRunning) {
                 followAnimRunning = true
                 removeCallbacks(followFrameCallback)

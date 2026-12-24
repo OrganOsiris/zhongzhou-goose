@@ -20,20 +20,6 @@ class ThemeFamilyAdapter(
 
     private val items = mutableListOf<ThemeFamily>()
     private var activeFamilyId: String? = null
-    private var deletionSelection: Set<String>? = null
-
-    fun updateDeletionSelection(selection: Set<String>?) {
-        val previous = deletionSelection
-        if (previous == selection) return
-        deletionSelection = selection
-        if (previous == null || selection == null) {
-            notifyItemRangeChanged(0, itemCount)
-        } else {
-            items.forEachIndexed { index, family ->
-                if ((family.id in previous) != (family.id in selection)) notifyItemChanged(index)
-            }
-        }
-    }
 
     fun submit(families: List<ThemeFamily>, activeId: String?) {
         val oldItems = items.toList()
@@ -71,11 +57,10 @@ class ThemeFamilyAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val family = items[position]
-        val selection = deletionSelection
+
         holder.ui.bind(
             family = family,
-            selected = if (selection == null) family.id == activeFamilyId else family.id in selection,
-            deletionMode = selection != null,
+            selected = family.id == activeFamilyId,
             showMore = showMore,
             onClick = { onSelect(family) },
             onMoreClick = { anchor -> onMore(family, anchor) },

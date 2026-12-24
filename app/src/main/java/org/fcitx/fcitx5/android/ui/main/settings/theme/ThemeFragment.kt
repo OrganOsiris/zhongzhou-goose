@@ -29,7 +29,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.Keep
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
 import androidx.core.widget.NestedScrollView
@@ -83,8 +82,6 @@ class ThemeFragment : Fragment() {
     private var moonButton: ImageView? = null
     private var familyAdapter: ThemeFamilyAdapter? = null
     private var tabsView: TabLayout? = null
-    private var allThemesDialog: AlertDialog? = null
-    private var allThemesGridAdapter: ThemeFamilyAdapter? = null
 
     private var previewDarkMode: Boolean = false
     private var beingExported: Theme.Custom? = null
@@ -331,21 +328,13 @@ class ThemeFragment : Fragment() {
                 }, LinearLayout.LayoutParams(wrapContent, wrapContent))
                 setOnClickListener { showPairDialog() }
             }, LinearLayout.LayoutParams(wrapContent, wrapContent))
-            addView(LinearLayout(this@with).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(6), dp(4), dp(2), dp(4))
-                addView(TextView(this@with).apply {
-                    text = "全部皮肤"
-                    textSize = 14f
-                    typeface = Typeface.DEFAULT_BOLD
+            addView(TextView(this@with).apply {
+                text = getString(R.string.theme_library_batch_delete)
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
                 setTextColor(settingsColor(android.R.attr.colorAccent))
-                })
-                addView(ImageView(this@with).apply {
-                    setImageResource(R.drawable.ic_settings_chevron)
-                    imageTintList = ColorStateList.valueOf(settingsColor(android.R.attr.colorAccent))
-                }, LinearLayout.LayoutParams(dp(18), dp(18)))
-                setOnClickListener { showAllThemesDialog() }
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                setOnClickListener { showBatchDeleteDialog() }
             }, LinearLayout.LayoutParams(wrapContent, wrapContent))
         }
 
@@ -362,6 +351,7 @@ class ThemeFragment : Fragment() {
             clipToPadding = false
             setPadding(dp(16), 0, dp(16), 0)
             isNestedScrollingEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             addItemDecoration(object : RecyclerView.ItemDecoration() {
                 override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
                     val pos = parent.getChildAdapterPosition(view)
@@ -422,9 +412,10 @@ class ThemeFragment : Fragment() {
             })
             addView(skinAppearanceContainer, LinearLayout.LayoutParams(matchParent, wrapContent))
             addView(libraryHeader, LinearLayout.LayoutParams(matchParent, wrapContent))
-            addView(familyList, LinearLayout.LayoutParams(matchParent, wrapContent))
-            addView(swipeHint, LinearLayout.LayoutParams(matchParent, wrapContent))
             addView(actionsRow, LinearLayout.LayoutParams(matchParent, wrapContent))
+            addView(swipeHint, LinearLayout.LayoutParams(matchParent, wrapContent))
+            // 主题列表固定放在主题库页面最底部，避免下方还有操作区挤占最后的可视空间。
+            addView(familyList, LinearLayout.LayoutParams(matchParent, wrapContent))
             addView(styleHeader, LinearLayout.LayoutParams(matchParent, wrapContent))
             addView(styleContainer, LinearLayout.LayoutParams(matchParent, wrapContent))
             addView(effectsContainer, LinearLayout.LayoutParams(matchParent, wrapContent))
@@ -433,7 +424,7 @@ class ThemeFragment : Fragment() {
 
         // 三块内容用标签切换：主题库（预览 + 皮肤亮暗 + 皮肤列表）、键盘样式、特效动画。
         // 原先是一路往下滚，皮肤多的时候「键盘样式」要滚很久；分标签后互不挤占高度。
-        val skinViews = listOf(previewCard, skinAppearanceContainer, libraryHeader, familyList, swipeHint, actionsRow)
+        val skinViews = listOf(previewCard, skinAppearanceContainer, libraryHeader, actionsRow, swipeHint, familyList)
         val styleViews = listOf(styleHeader, styleContainer)
         val effectsViews = listOf(effectsContainer)
 
@@ -508,6 +499,7 @@ class ThemeFragment : Fragment() {
                 .replace(R.id.theme_effects_container, EffectsSettingsFragment())
                 .commitNowAllowingStateLoss()
         }
+        disableChildListNestedScrolling()
 
         refreshFamilies()
         updateToggleVisuals()
@@ -534,7 +526,27 @@ class ThemeFragment : Fragment() {
         applyTab(initialTab)
         tabs.getTabAt(initialTab)?.select()
 
+        page.post { disableChildListNestedScrolling() }
         withSettingsPage(page)
+    }
+
+    /**
+     * 主题页里的子 Fragment 列表只是外层 NestedScrollView 的内容片段。
+     * 若这些 RecyclerView 继续保持嵌套滚动，从它们上方区域起手滚动时会被子列表接管，
+     * 导致外层下滑动作无法被新的触摸打断；关闭嵌套滚动后由外层统一处理所有手势。
+     */
+    private fun disableChildListNestedScrolling() {
+        val containerIds = intArrayOf(
+            R.id.theme_skin_appearance_container,
+            R.id.theme_keyboard_style_container,
+            R.id.theme_effects_container
+        )
+        for (id in containerIds) {
+            val list = (childFragmentManager.findFragmentById(id) as? androidx.preference.PreferenceFragmentCompat)
+                ?.listView ?: continue
+            list.isNestedScrollingEnabled = false
+            list.overScrollMode = View.OVER_SCROLL_NEVER
+        }
     }
 
     /** 特效动画标签页里的偏好键前缀，见 [EffectsSettingsFragment]。 */
@@ -611,7 +623,6 @@ class ThemeFragment : Fragment() {
         val families = ThemeManager.getAllThemeFamilies()
         val active = ThemeManager.activeThemeFamily(families)
         familyAdapter?.submit(families, active.id)
-        allThemesGridAdapter?.submit(families, active.id)
         refreshPreviewAndSelection(active)
     }
 
@@ -622,7 +633,6 @@ class ThemeFragment : Fragment() {
         }
         activeThemeLabel?.text = "使用中 · ${family.displayName}"
         familyAdapter?.updateActive(family.id)
-        allThemesGridAdapter?.updateActive(family.id)
         previewUi?.setTheme(family.themeFor(previewDarkMode))
         updateToggleVisuals()
     }
@@ -632,134 +642,68 @@ class ThemeFragment : Fragment() {
         refreshPreviewAndSelection(family)
     }
 
-    private fun showAllThemesDialog() {
+    private fun showBatchDeleteDialog() {
         val ctx = requireContext()
-        allThemesDialog?.dismiss()
-        val families = ThemeManager.getAllThemeFamilies()
-        val active = ThemeManager.activeThemeFamily(families)
-        var selection: Set<String>? = null
-        lateinit var dialog: AlertDialog
-
-        fun updateSelection(ids: Set<String>?) {
-            selection = ids
-            val current = ThemeManager.getAllThemeFamilies()
-            val eligible = current.filter { it.deletableThemes.isNotEmpty() }.mapTo(mutableSetOf()) { it.id }
-            allThemesGridAdapter?.updateDeletionSelection(ids)
-            dialog.setTitle(
-                if (ids == null) getString(R.string.theme_all_skins_count, current.size)
-                else getString(R.string.theme_batch_delete_count, ids.size)
-            )
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).apply {
-                setText(when {
-                    ids == null -> R.string.new_theme
-                    ids == eligible -> R.string.theme_batch_clear_selection
-                    else -> R.string.theme_batch_select_all
-                })
-            }
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply {
-                setText(if (ids == null) R.string.theme_library_batch_delete else android.R.string.cancel)
-                isEnabled = ids != null || eligible.isNotEmpty()
-            }
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
-                setText(if (ids == null) android.R.string.ok else R.string.delete)
-                isEnabled = ids == null || ids.isNotEmpty()
-            }
+        val deletable = ThemeFamily.group(ThemeManager.getAllThemes())
+            .filter { it.deletableThemes.isNotEmpty() }
+        if (deletable.isEmpty()) {
+            ctx.toast(R.string.theme_batch_delete_empty)
+            return
         }
-
-        val gridAdapter = ThemeFamilyAdapter(
-            horizontal = false,
-            onSelect = { family ->
-                val ids = selection
-                if (ids == null) {
-                    onFamilySelected(family)
-                    dialog.dismiss()
-                } else if (family.deletableThemes.isNotEmpty()) {
-                    updateSelection(if (family.id in ids) ids - family.id else ids + family.id)
+        val selected = linkedSetOf<Int>()
+        val itemLabels = deletable.map { family ->
+            val mode = when {
+                family.light != null && family.dark != null -> getString(R.string.theme_batch_family_light_dark)
+                family.light != null -> getString(R.string.theme_batch_family_light)
+                else -> getString(R.string.theme_batch_family_dark)
+            }
+            getString(R.string.theme_batch_family_item, family.displayName, mode)
+        }.toTypedArray()
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.theme_batch_delete_title)
+            .setMessage(R.string.theme_batch_delete_message)
+            .setMultiChoiceItems(itemLabels, null) { _, index, checked ->
+                if (checked) selected += index else selected -= index
+            }
+            .setNeutralButton(R.string.theme_batch_select_all, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.theme_batch_delete_next, null)
+            .create()
+        dialog.setOnShowListener {
+            var allSelected = false
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                allSelected = !allSelected
+                selected.clear()
+                if (allSelected) selected.addAll(deletable.indices)
+                deletable.indices.forEach { dialog.listView.setItemChecked(it, allSelected) }
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setText(
+                    if (allSelected) R.string.theme_batch_clear_selection else R.string.theme_batch_select_all
+                )
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (selected.isEmpty()) {
+                    ctx.toast(R.string.theme_batch_delete_empty_selection)
+                    return@setOnClickListener
                 }
-            },
-            onMore = { family, _ -> showFamilyMenu(family) }
-        ).also {
-            it.submit(families, active.id)
-            allThemesGridAdapter = it
-        }
-
-        val recycler = RecyclerView(ctx).apply {
-            layoutManager = GridLayoutManager(ctx, 2)
-            adapter = gridAdapter
-            clipToPadding = false
-            setPadding(ctx.dp(14), ctx.dp(10), ctx.dp(14), ctx.dp(14))
-            addItemDecoration(object : RecyclerView.ItemDecoration() {
-                override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
-                    val pos = parent.getChildAdapterPosition(view)
-                    val col = pos % 2
-                    val half = ctx.dp(6)
-                    outRect.left = if (col == 0) 0 else half
-                    outRect.right = if (col == 1) 0 else half
-                    outRect.bottom = ctx.dp(14)
-                }
-            })
-        }
-
-        dialog = MaterialAlertDialogBuilder(ctx, R.style.ThemeOverlay_FcitxSettings_ThemeLibrary)
-            .setBackgroundInsetTop(ctx.dp(16))
-            .setBackgroundInsetBottom(ctx.dp(16))
-            .setTitle(R.string.theme_all_skins)
-            .setView(recycler)
-            .setNeutralButton(R.string.new_theme, null)
-            .setNegativeButton(R.string.theme_library_batch_delete, null)
-            .setPositiveButton(android.R.string.ok, null)
-            .setOnDismissListener {
-                if (allThemesDialog === dialog) {
-                    allThemesDialog = null
-                    allThemesGridAdapter = null
-                }
-            }
-            .show()
-        allThemesDialog = dialog
-        for (action in listOf(AlertDialog.BUTTON_NEUTRAL, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_POSITIVE)) {
-            dialog.getButton(action).updateLayoutParams<LinearLayout.LayoutParams> {
-                width = 0
-                weight = 1f
-            }
-        }
-        updateSelection(null)
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-            val ids = selection
-            if (ids == null) {
+                val selectedFamilies = selected.map { deletable[it] }
                 dialog.dismiss()
-                showAddThemeDialog()
-            } else {
-                val all = ThemeManager.getAllThemeFamilies().filter { it.deletableThemes.isNotEmpty() }
-                    .mapTo(mutableSetOf()) { it.id }
-                updateSelection(if (ids == all) emptySet() else all)
+                confirmBatchDelete(selectedFamilies)
             }
         }
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
-            updateSelection(if (selection == null) emptySet() else null)
-        }
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val ids = selection
-            if (ids == null) dialog.dismiss()
-            else {
-                val selectedFamilies = ThemeManager.getAllThemeFamilies()
-                    .filter { it.id in ids && it.deletableThemes.isNotEmpty() }
-                confirmBatchDelete(selectedFamilies) { updateSelection(null) }
-            }
-        }
+        dialog.show()
     }
 
-    private fun confirmBatchDelete(families: List<ThemeFamily>, onDeleted: () -> Unit) {
+    private fun confirmBatchDelete(families: List<ThemeFamily>) {
         if (families.isEmpty()) return
         val ctx = requireContext()
         val names = families.flatMap { family -> family.deletableThemes }.mapTo(mutableSetOf()) { it.name }
         MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.theme_batch_delete)
+            .setTitle(R.string.theme_batch_delete_confirm_title)
             .setMessage(getString(R.string.theme_batch_delete_confirm_message, names.size))
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.delete) { _, _ ->
+            .setPositiveButton(R.string.theme_batch_delete_confirm) { _, _ ->
                 viewLifecycleOwner.lifecycleScope.withLoadingDialog(ctx) {
                     val failures = ThemeManager.deleteCustomThemes(names)
-                    onDeleted()
                     refreshFamilies()
                     if (failures.isEmpty()) {
                         ctx.toast(getString(R.string.theme_batch_delete_done, families.size))
@@ -985,8 +929,7 @@ class ThemeFragment : Fragment() {
     }
 
     /**
-     * 皮肤配对选择窗：与「全部皮肤」共用同一套双列缩略图网格，
-     * 每个已导入皮肤一张卡片，选中即回调。
+     * 皮肤配对选择窗：使用双列缩略图网格，每个已导入皮肤一张卡片，选中即回调。
      */
     private fun showThemeGridPicker(
         title: String,
@@ -1264,9 +1207,6 @@ class ThemeFragment : Fragment() {
     override fun onDestroyView() {
         ThemeManager.removeOnChangedListener(onThemeChangeListener)
         ThemeManager.removeOnThemeListChangedListener(onThemeListChangeListener)
-        allThemesDialog?.dismiss()
-        allThemesDialog = null
-        allThemesGridAdapter = null
         previewUi?.dispose()
         previewUi = null
         activeThemeLabel = null

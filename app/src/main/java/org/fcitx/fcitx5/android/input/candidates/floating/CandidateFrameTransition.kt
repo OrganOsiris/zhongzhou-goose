@@ -1,39 +1,42 @@
 /*
- * 候选窗口跟随光标的平滑位移动画。
- *
- * 移植自虎壳（Rime-虎壳 / TigerShell）native/tsf/FrameTransition.h：
- *   - 20261207 更新：由「离散帧数 + smoothstep」改为「按真实经过时间连续插值
- *     + ease-out cubic」eased = 1 - (1-t)^3（先快后慢、收尾柔和，接近白虎候选窗）
- *   - 每帧都是独立位置，不再量化到固定步数；Choreographer 掉帧时不会整帧跳过
- *   - 纯函数式采样：只依赖 from/to/started/duration，可被新目标随时打断，
- *     因此连续移动光标时会平滑重定向，不会抖动
- * 注意：不是弹簧，没有刚度/阻尼参数。
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
  */
 package org.fcitx.fcitx5.android.input.candidates.floating
 
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
-data class CandidatePoint(val x: Int, val y: Int) {
-    operator fun minus(other: CandidatePoint) = x != other.x || y != other.y
-}
+data class CandidatePoint(val x: Int, val y: Int)
 
+/**
+ * 候选窗跟随光标的通用位置过渡。
+ *
+ * 只保存起止点/起止时间并负责窗口坐标插值；缓动曲线来自外部 JS 特效包传入的
+ * [ease] 采样函数（未提供时为线性）。可被新目标随时打断重定向。
+ */
 class CandidateFrameTransition {
     private var from = CandidatePoint(0, 0)
     private var to = CandidatePoint(0, 0)
     private var startedAt = 0L
     private var durationMs = 0L
+    private var ease: ((Float) -> Float)? = null
     var active = false
         private set
 
-    /** 对齐虎壳 20261207：只记录起止和时长，不再按 hz 计算帧数/步数。 */
-    fun start(from: CandidatePoint, to: CandidatePoint, now: Long, durationMs: Int) {
+    fun start(
+        from: CandidatePoint,
+        to: CandidatePoint,
+        now: Long,
+        durationMs: Int,
+        ease: ((Float) -> Float)? = null
+    ) {
         this.from = from
         this.to = to
         this.startedAt = now
         this.durationMs = durationMs.toLong()
-        this.active = (from != to) && durationMs != 0
+        this.ease = ease
+        this.active = (from.x != to.x || from.y != to.y) && durationMs != 0
     }
 
     /** 按真实经过时间连续采样；结束帧直接落到精确目标，避免取整残差。 */
@@ -44,8 +47,8 @@ class CandidateFrameTransition {
             active = false
             return to
         }
-        val t = elapsed.toDouble() / durationMs.toDouble()
-        val eased = 1.0 - (1.0 - t).pow(3.0) // ease-out cubic
+        val t = (elapsed.toDouble() / durationMs.toDouble()).toFloat()
+        val eased = (ease?.invoke(t) ?: t).toDouble()
         fun mix(a: Int, b: Int) = (a + (b - a) * eased).roundToInt()
         return CandidatePoint(mix(from.x, to.x), mix(from.y, to.y))
     }

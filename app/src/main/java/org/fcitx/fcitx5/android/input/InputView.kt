@@ -80,7 +80,6 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.BaseKeyboard
 import org.fcitx.fcitx5.android.input.keyboard.KeyView
-import org.fcitx.fcitx5.android.input.keyboard.KeyEffectStyle
 import org.fcitx.fcitx5.android.input.keyboard.KeyEffectView
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase.DisplayMetrics
@@ -3173,7 +3172,6 @@ class InputView(
         if (!key.isAttachedToWindow || !windowManager.view.isShown || !service.canShowTypingEffects()) return
         val prefs = ThemeManager.prefs
         if (keyEffects.width == 0 || keyEffects.height == 0) return
-        keyEffects.style = KeyEffectStyle.OFF
         keyEffects.setRandomEffectEnabled(prefs.keyEffectRandomEnabled.getValue())
         keyEffects.setSpeed(prefs.keyEffectSpeed.getValue() / 100f)
         keyEffects.setDensity(prefs.keyEffectDensity.getValue() / 100f)
@@ -3192,13 +3190,8 @@ class InputView(
 
     internal fun showLandedEffect(text: String) {
         if (!windowManager.view.isShown) return
-        // 落字完全由导入的 JSON 特效包驱动；没有启用的落字规则时不播放。
-        val rule = EffectStore.landedRule(
-            context,
-            ThemeManager.prefs.landedEffectRandomEnabled.getValue()
-        )
-        keyEffects.landedRule = rule
-        if (rule == null) return
+        // 上屏特效完全由导入的 JS 特效包驱动；没有启用的上屏包时不播放。
+        if (!EffectStore.hasLandedEffect(context)) return
         keyEffects.accentColor = typingEffectColor()
         keyEffects.onCommitText(text)
     }

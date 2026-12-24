@@ -65,6 +65,11 @@ import org.fcitx.fcitx5.android.input.bar.ui.IdleUi
 import org.fcitx.fcitx5.android.input.bar.ui.TitleUi
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fcitx.fcitx5.android.input.dialog.VoiceInputPickerDialog
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import org.fcitx.fcitx5.android.input.effect.EffectGroup
+import org.fcitx.fcitx5.android.input.effect.EffectJsEngine
 import org.fcitx.fcitx5.android.input.effect.EffectStore
 import org.fcitx.fcitx5.android.input.config.ButtonIconFile
 import org.fcitx.fcitx5.android.input.config.ButtonsLayoutConfig
@@ -944,18 +949,27 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             titleUi.removeExtension()
         }
         val prefs = AppPrefs.getInstance()
-        val toolbarRule = EffectStore.toolbarRule(
+        val toolbarPkg = EffectStore.packageForEvent(
             context,
+            EffectGroup.TOOLBAR,
+            "toolbar.switch",
             ThemeManager.prefs.toolbarEffectRandomEnabled.getValue()
         )
+        val plan = toolbarPkg?.let {
+            EffectJsEngine.plan(context, it.id, "toolbar.switch", "{}")
+        }
+        val durationMs = (plan?.floatValue("durationMs") ?: 200f).toLong().coerceIn(1L, 2000L)
         val slideFrom = when {
-            prefs.advanced.disableAnimation.getValue() || toolbarRule == null -> 0
+            prefs.advanced.disableAnimation.getValue() || toolbarPkg == null -> 0
             from == KawaiiBarStateMachine.State.Idle && state == KawaiiBarStateMachine.State.Candidate -> -1
             from == KawaiiBarStateMachine.State.Candidate && state == KawaiiBarStateMachine.State.Idle -> 1
             else -> 0
         }
-        pages.showPage(index, slideFrom, toolbarRule?.durationMs ?: 0L)
+        pages.showPage(index, slideFrom, if (toolbarPkg == null) 0L else durationMs)
     }
+
+    private fun JsonObject.floatValue(key: String): Float? =
+        (this[key] ?: return null)?.jsonPrimitive?.floatOrNull
 
     override val view: FrameLayout get() = pages
 

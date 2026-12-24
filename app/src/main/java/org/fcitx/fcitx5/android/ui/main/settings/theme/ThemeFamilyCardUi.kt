@@ -23,10 +23,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.withClip
-import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import com.google.android.material.card.MaterialCardView
-import com.google.android.material.checkbox.MaterialCheckBox
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,28 +70,9 @@ class ThemeFamilyCardUi(
         contentDescription = "更多操作"
     }
 
-    private val selectionIndicator = MaterialCheckBox(ctx).apply {
-        minWidth = 0
-        minHeight = 0
-        setPadding(ctx.dp(3), 0, 0, 0)
-        isFocusable = false
-        isClickable = false
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(ctx.settingsColor(com.google.android.material.R.attr.colorSurfaceContainerHighest))
-        }
-        isVisible = false
-    }
-
     private val previewFrame = FrameLayout(ctx).apply {
         addView(thumbnail, FrameLayout.LayoutParams(matchParent, matchParent))
         addView(moreButton, FrameLayout.LayoutParams(ctx.dp(26), ctx.dp(26)).apply {
-            gravity = Gravity.TOP or Gravity.END
-            topMargin = ctx.dp(4)
-            marginEnd = ctx.dp(4)
-        })
-        addView(selectionIndicator, FrameLayout.LayoutParams(ctx.dp(28), ctx.dp(28)).apply {
             gravity = Gravity.TOP or Gravity.END
             topMargin = ctx.dp(4)
             marginEnd = ctx.dp(4)
@@ -148,7 +127,6 @@ class ThemeFamilyCardUi(
     fun bind(
         family: ThemeFamily,
         selected: Boolean,
-        deletionMode: Boolean,
         showMore: Boolean = true,
         onClick: () -> Unit,
         onMoreClick: (View) -> Unit,
@@ -163,17 +141,8 @@ class ThemeFamilyCardUi(
         val outline = ctx.settingsColor(com.google.android.material.R.attr.colorOutlineVariant)
         card.strokeWidth = if (selected) ctx.dp(2) else ctx.dp(1)
         card.strokeColor = if (selected) accent else outline
-        val enabled = !deletionMode || family.deletableThemes.isNotEmpty()
-        root.alpha = if (enabled) 1f else 0.48f
-        root.isEnabled = enabled
         root.isSelected = selected
-        card.isEnabled = enabled
-        moreButton.isVisible = showMore && !deletionMode
-        selectionIndicator.isVisible = deletionMode && enabled
-        selectionIndicator.isChecked = selected
-        ViewCompat.setStateDescription(root, if (deletionMode && !enabled) {
-            ctx.getString(R.string.theme_batch_delete_unavailable)
-        } else null)
+        moreButton.isVisible = showMore
 
         val primary = family.primaryTheme
         val secondary = family.dark.takeIf { family.isDualMode }

@@ -12,8 +12,8 @@ import kotlin.random.Random
 enum class EffectGroup { KEY, CANDIDATE, TOOLBAR, LANDED }
 
 /**
- * 特效包存储：用户导入的 JSON 特效包放在应用私有目录，启用状态保存在 SharedPreferences。
- * 不内置任何特效：所有特效（按键、候选窗、落字等）都由用户自行导入 `*.fx.json`。
+ * 特效包存储：用户导入的 JS 特效包（`.fx.js`）放在应用私有目录，启用状态保存在 SharedPreferences。
+ * 不内置任何特效：按键、候选窗、工具栏与候选栏切换、上屏特效全部由外部 JS 包驱动。
  */
 object EffectStore {
     private const val PREFS_NAME = "effect_packages"
@@ -21,11 +21,20 @@ object EffectStore {
     private const val KEY_PINNED = "pinned_ids"
     private const val DIR_NAME = "effect_packages"
 
-    private data class Entry(val file: File, val raw: String, val pkg: EffectPackage)
+    private data class Entry(val file: File, val pkg: EffectPackage)
 
     private val lock = Any()
     private var loadedApp: Context? = null
     private var entries: Map<String, Entry> = emptyMap()
+
+    /** 包集合/启用状态每次变化都会递增，JS 运行时会据此重新加载启用包。 */
+    @Volatile
+    var version: Long = 0L
+        private set
+
+    private fun bumpVersion() {
+        version++
+    }
 
     private fun dir(context: Context): File = File(context.filesDir, DIR_NAME).apply { mkdirs() }
 
@@ -39,12 +48,13 @@ object EffectStore {
             if (loadedApp === app) return
             loadLocked(app)
             loadedApp = app
+            bumpVersion()
         }
     }
 
     private fun loadLocked(context: Context) {
         val map = LinkedHashMap<String, Entry>()
-        val files = dir(context).listFiles { f -> f.isFile && f.name.endsWith(".json") }
+        val files = dir(context).listFiles { f -> f.isFile && f.name.endsWith(".fx.js") }
             ?.sortedBy { it.name } ?: emptyList()
         for (file in files) {
             val raw = try {
@@ -53,11 +63,11 @@ object EffectStore {
                 continue
             }
             val pkg = try {
-                EffectParser.parse(raw)
+                EffectMeta.parse(raw)
             } catch (_: Exception) {
                 continue
             }
-            map[pkg.id] = Entry(file, raw, pkg)
+            map[pkg.id] = Entry(file, pkg)
         }
         entries = map
     }
@@ -65,6 +75,7 @@ object EffectStore {
     private fun reload(context: Context) {
         synchronized(lock) {
             loadLocked(context.applicationContext)
+            bumpVersion()
         }
     }
 
@@ -81,9 +92,15 @@ object EffectStore {
         synchronized(lock) { return entries[id]?.pkg }
     }
 
-    fun rawJson(context: Context, id: String): String? {
+    /** 特效包的导入时间（以包文件最后写入时间为准）。 */
+    fun importedAt(context: Context, id: String): Long {
         ensureLoaded(context)
-        synchronized(lock) { return entries[id]?.raw }
+        synchronized(lock) { return entries[id]?.file?.lastModified() ?: 0L }
+    }
+
+    fun rawJs(context: Context, id: String): String? {
+        ensureLoaded(context)
+        synchronized(lock) { return entries[id]?.pkg?.rawJs }
     }
 
     fun isEnabled(context: Context, id: String): Boolean {
@@ -104,6 +121,7 @@ object EffectStore {
             editor.putStringSet(KEY_PINNED, pinned)
         }
         editor.putStringSet(KEY_ENABLED, current).apply()
+        bumpVersion()
     }
 
     fun isPinned(context: Context, id: String): Boolean {
@@ -126,6 +144,7 @@ object EffectStore {
             .putStringSet(KEY_PINNED, current)
             .putStringSet(KEY_ENABLED, enabled)
             .apply()
+        bumpVersion()
     }
 
     private fun pinnedIds(context: Context): Set<String> {
@@ -150,18 +169,20 @@ object EffectStore {
         }
     }
 
-    /** 导入一个 JSON 特效包；成功后会保存并自动启用。 */
-    fun importJson(context: Context, text: String): EffectPackage {
-        val pkg = EffectParser.parse(text)
+    /** 导入一个 JS 特效包；校验元数据、脚本语法和注册结果后保存并自动启用。 */
+    fun importJs(context: Context, text: String): EffectPackage {
+        val pkg = EffectMeta.parse(text)
+        EffectJsEngine.validate(pkg, text)
         val safeId = pkg.id.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64)
-        val fileName = "${safeId}_${Integer.toHexString(pkg.id.hashCode())}.fx.json"
+        val fileName = "${safeId}_${Integer.toHexString(pkg.id.hashCode())}.fx.js"
         val file = File(dir(context), fileName)
         synchronized(lock) {
             file.writeText(text)
-            val entry = Entry(file, text, pkg)
+            val entry = Entry(file, pkg)
             entries = entries.toMutableMap().apply { put(pkg.id, entry) }
         }
         setEnabled(context, pkg.id, true)
+        bumpVersion()
         return pkg
     }
 
@@ -173,134 +194,62 @@ object EffectStore {
         }
         setEnabled(context, id, false)
         setPinned(context, id, false)
+        bumpVersion()
     }
 
-    /** 特效包所属分组：按包内全部规则的类型归类，保证一个包只属于一个分组。 */
+    /** 特效包所属分组：按元数据声明的全部事件归类，保证一个包只属于一个分组。 */
     fun groupOf(pkg: EffectPackage): EffectGroup {
-        if (pkg.rules.isEmpty()) return EffectGroup.KEY
+        if (pkg.events.isEmpty()) return EffectGroup.KEY
         return when {
-            pkg.rules.all { it is FollowRuleSpec || it.event.startsWith("candidate.") } ->
+            pkg.events.all { it == "candidate.follow" || it.startsWith("candidate.") } ->
                 EffectGroup.CANDIDATE
-            pkg.rules.all { it is ToolbarRuleSpec || it.event.startsWith("toolbar.") } ->
+            pkg.events.all { it == "toolbar.switch" || it.startsWith("toolbar.") } ->
                 EffectGroup.TOOLBAR
-            pkg.rules.all { it is LandedRuleSpec } -> EffectGroup.LANDED
+            pkg.events.all { it == "text.commit" } -> EffectGroup.LANDED
             else -> EffectGroup.KEY
         }
     }
 
     /**
-     * 在同一分组内解析规则。
+     * 挑选负责某个事件的包。
      *
-     * 开启随机时：固定（pin）包优先且始终生效，不进入随机池；否则从本组已启用且
-     * 未固定的匹配包中随机抽一个。关闭随机时按导入顺序取第一条已启用匹配规则。
+     * 开启随机时：同组固定（pin）包优先且始终生效，不进入随机池；否则从本组已启用且
+     * 未固定、声明了该事件的包中随机抽一个。关闭随机时按导入顺序取第一个启用的包。
      */
-    private fun selectRule(
+    fun packageForEvent(
         context: Context,
         group: EffectGroup,
-        random: Boolean,
-        predicate: (EffectRuleSpec) -> Boolean
-    ): EffectRuleSpec? {
-        val enabled = enabledPackages(context)
-        if (random) {
-            val pinned = pinnedIds(context)
-            for (pkg in enabled) {
-                if (pkg.id !in pinned || groupOf(pkg) != group) continue
-                pkg.rules.firstOrNull(predicate)?.let { return it }
-            }
-            val pool = enabled.filter { pkg ->
-                groupOf(pkg) == group && pkg.id !in pinned && pkg.rules.any(predicate)
-            }
-            if (pool.isNotEmpty()) {
-                return pool[Random.nextInt(pool.size)].rules.first(predicate)
-            }
-        }
-        for (pkg in enabled) {
-            val rule = pkg.rules.firstOrNull(predicate) ?: continue
-            return rule
-        }
-        return null
-    }
-
-    /** 查找指定事件的形变规则；random 开启时只在候选窗动画分组内随机抽取。 */
-    fun transformRule(
-        context: Context,
         event: String,
-        random: Boolean = false
-    ): TransformRuleSpec? =
-        selectRule(context, EffectGroup.CANDIDATE, random) {
-            it is TransformRuleSpec && it.event == event
-        } as? TransformRuleSpec
-
-    /** 当前启用的全部轨迹类规则（按键特效）。 */
-    fun trailRules(context: Context): List<TrailRuleSpec> {
-        val result = ArrayList<TrailRuleSpec>()
-        for (pkg in enabledPackages(context)) {
-            for (rule in pkg.rules) {
-                if (rule is TrailRuleSpec) result += rule
-            }
-        }
-        return result
+        random: Boolean
+    ): EffectPackage? {
+        val enabled = enabledPackages(context).filter { event in it.events }
+        if (enabled.isEmpty()) return null
+        if (!random) return enabled.firstOrNull()
+        val pinned = pinnedIds(context)
+        enabled.firstOrNull { it.id in pinned && groupOf(it) == group }?.let { return it }
+        val pool = enabled.filter { groupOf(it) == group && it.id !in pinned }
+        return if (pool.isNotEmpty()) pool[Random.nextInt(pool.size)] else enabled.firstOrNull()
     }
 
     /**
-     * 按键视觉特效按包分组：每个包内所有可触发的按键规则（粒子 / 轨迹 / 电弧）。
-     * 一次按键只使用一个特效包的视觉风格，随机模式下从这些组里抽一个。
+     * 一次按键视觉事件（key.hit / key.trail）要触发的包：
+     * 未开随机时触发全部启用的按键视觉包；开随机时固定包全部生效，再随机抽一个未固定包。
      */
-    fun keyVisualRuleGroups(context: Context): List<List<EffectRuleSpec>> =
-        visualGroups(enabledPackages(context))
-
-    /** 随机模式的可抽组：固定包不参与随机。 */
-    fun randomKeyVisualRuleGroups(context: Context): List<List<EffectRuleSpec>> {
+    fun keyVisualPackages(context: Context, random: Boolean): List<EffectPackage> {
+        val enabled = enabledPackages(context).filter { pkg ->
+            pkg.events.any { it == "key.hit" || it == "key.trail" }
+        }
+        if (!random) return enabled
         val pinned = pinnedIds(context)
-        return visualGroups(enabledPackages(context).filterNot { it.id in pinned })
+        val pinnedPkgs = enabled.filter { it.id in pinned }
+        val pool = enabled.filter { it.id !in pinned }
+        val extra = if (pool.isNotEmpty()) listOf(pool[Random.nextInt(pool.size)]) else emptyList()
+        return pinnedPkgs + extra
     }
-
-    /** 固定包的按键视觉规则：无论是否随机，每次按键都生效。 */
-    fun pinnedKeyVisualRules(context: Context): List<EffectRuleSpec> {
-        val ids = pinnedIds(context)
-        val result = ArrayList<EffectRuleSpec>()
-        for (pkg in enabledPackages(context)) {
-            if (pkg.id !in ids) continue
-            pkg.rules.filterTo(result) {
-                it is ParticleRuleSpec || it is TrailRuleSpec || it is ArcRuleSpec
-            }
-        }
-        return result
-    }
-
-    private fun visualGroups(packages: List<EffectPackage>): List<List<EffectRuleSpec>> {
-        val groups = ArrayList<List<EffectRuleSpec>>()
-        for (pkg in packages) {
-            val rules = pkg.rules.filter {
-                it is ParticleRuleSpec || it is TrailRuleSpec || it is ArcRuleSpec
-            }
-            if (rules.isNotEmpty()) groups.add(rules)
-        }
-        return groups
-    }
-
-    /** 上屏（落字）规则：随机开启时从上屏特效分组随机抽取，固定包优先。 */
-    fun landedRule(context: Context, random: Boolean = false): LandedRuleSpec? =
-        selectRule(context, EffectGroup.LANDED, random) { it is LandedRuleSpec } as? LandedRuleSpec
 
     /** 是否有任何启用的上屏特效包（用于决定是否捕获上屏编辑器）。 */
-    fun hasLandedEffect(context: Context): Boolean = landedRule(context) != null
-
-    /** 是否存在任何 follow 规则包（含已停用）：有则以 JSON 为跟随动画的唯一数据源。 */
-    fun hasFollowRulePackage(context: Context): Boolean {
-        ensureLoaded(context)
-        synchronized(lock) {
-            return entries.values.any { entry ->
-                entry.pkg.rules.any { it is FollowRuleSpec }
-            }
+    fun hasLandedEffect(context: Context): Boolean =
+        enabledPackages(context).any {
+            groupOf(it) == EffectGroup.LANDED && "text.commit" in it.events
         }
-    }
-
-    /** 候选窗跟随规则：随机开启时从候选窗动画分组随机抽取，固定包优先。 */
-    fun followRule(context: Context, random: Boolean = false): FollowRuleSpec? =
-        selectRule(context, EffectGroup.CANDIDATE, random) { it is FollowRuleSpec } as? FollowRuleSpec
-
-    /** 工具栏与候选栏切换规则：随机开启时从工具栏与候选栏分组随机抽取，固定包优先。 */
-    fun toolbarRule(context: Context, random: Boolean = false): ToolbarRuleSpec? =
-        selectRule(context, EffectGroup.TOOLBAR, random) { it is ToolbarRuleSpec } as? ToolbarRuleSpec
 }

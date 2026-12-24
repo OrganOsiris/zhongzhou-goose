@@ -1,0 +1,38 @@
+{
+  "style": "水墨写意",
+  "parts": {
+    "head": {
+      "file": "head.png",
+      "anchor": [
+        0.16,
+        0.58
+      ],
+      "facing": "right"
+    },
+    "tail": {
+      "file": "tail.png",
+      "anchor": [
+        0.3,
+        0.92
+      ]
+    },
+    "fin": {
+      "file": "fin.png",
+      "anchor": [
+        0.5,
+        0.92
+      ]
+    },
+    "claw": {
+      "file": "claw.png",
+      "anchor": [
+        0.5,
+        0.06
+      ]
+    },
+    "bodyScales": {
+      "file": "body-scales.png",
+      "tile": "horizontal"
+    }
+  }
+}

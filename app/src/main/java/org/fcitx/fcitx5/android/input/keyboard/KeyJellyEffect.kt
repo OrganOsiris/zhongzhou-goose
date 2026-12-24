@@ -1,85 +1,112 @@
 /*
- * 豆包输入法「柔性反馈」的 AOSP 等价实现。
- *
- * 原版（LSPosed 修改版 swipe.JellyHelper / JellyCurve）在 KeyboardView 绘制按键时
- * 对 Canvas 做 translate → rotate → scale 变换，按压后按阻尼正弦曲线回弹。
- * 这里把同样的变换放到 KeyView.dispatchDraw 上，不动 View 的实际布局与触摸坐标。
- *
- * 现在由导入的 JSON 特效包驱动（规则 on = key.press），不再内置参数。
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
 import android.animation.Animator
-import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.view.View
+import android.view.animation.LinearInterpolator
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.effect.EffectGroup
+import org.fcitx.fcitx5.android.input.effect.EffectJsEngine
 import org.fcitx.fcitx5.android.input.effect.EffectStore
-import org.fcitx.fcitx5.android.input.effect.TransformRuleSpec
-import kotlin.math.absoluteValue
-import kotlin.math.atan2
-import kotlin.math.exp
-import kotlin.math.max
-import kotlin.math.sin
+import kotlin.math.abs
 
-/** 通用的阻尼正弦曲线：exp(-damping·t) * sin(freq·t) * amplitude，末端归零。 */
-private class DampedSineCurve(
-    private val amplitude: Float,
-    private val damping: Float,
-    private val freq: Float
-) : TimeInterpolator {
-    override fun getInterpolation(input: Float): Float {
-        if (input <= 0f || input >= 1f) return 0f
-        return (exp(-damping.toDouble() * input) * sin(freq.toDouble() * input) * amplitude).toFloat()
-    }
-}
-
-/** 按键果冻形变：读取已启用特效包里的 `key.press` 形变规则。 */
+/**
+ * 按键柔性形变（key.press）。
+ *
+ * 参数与曲线全部来自外部 JS 特效包：宿主只提供按键触点/尺寸，按 JS 返回的时长驱动动画，
+ * 每帧请求 JS 采样并把返回的 scale / skew / rotate 应用到真实按键视图上。
+ */
 class KeyJellyEffect(
     private val view: View
 ) : ValueAnimator.AnimatorUpdateListener, Animator.AnimatorListener {
 
-    private var deformation = 0f
-    val isDeformed: Boolean get() = deformation.absoluteValue >= 0.001f
-    private var tilt = 0f
+    private var pkgId: String? = null
+    private var payload: String = "{}"
     private var animator: ValueAnimator? = null
-    private var rule: TransformRuleSpec? = null
 
-    /** 按键按下：根据触点相对键心的方向决定倾斜方向。 */
+    private var scaleX = 1f
+    private var scaleY = 1f
+    private var skewX = 0f
+    private var skewY = 0f
+    private var rotateDeg = 0f
+
+    val isDeformed: Boolean
+        get() = abs(scaleX - 1f) >= 0.001f || abs(scaleY - 1f) >= 0.001f ||
+            abs(skewX) >= 0.0005f || abs(skewY) >= 0.0005f || abs(rotateDeg) >= 0.05f
+
+    /** 按键按下：根据触点相对键心的方向由 JS 决定倾斜与形变。 */
     fun start(x: Float, y: Float) {
         animator?.cancel()
-        val r = EffectStore.transformRule(view.context, "key.press")
-        if (r == null) {
+        resetValues()
+        val ctx = view.context
+        val pkg = EffectStore.packageForEvent(
+            ctx,
+            EffectGroup.KEY,
+            "key.press",
+            ThemeManager.prefs.keyEffectRandomEnabled.getValue()
+        )
+        if (pkg == null) {
             cancel()
             return
         }
-        rule = r
-        val cx = view.width * 0.5f
-        val cy = view.height * 0.5f
-        if (r.tiltMaxDeg > 0f) {
-            var angle = Math.toDegrees(atan2((x - cx).toDouble(), (y - cy).toDouble())).toFloat()
-            if (angle > 90f) angle -= 180f
-            if (angle < -90f) angle += 180f
-            tilt = angle.coerceIn(-r.tiltMaxDeg, r.tiltMaxDeg)
-        } else {
-            tilt = 0f
+        val data = EffectJsEngine.payload(
+            "x" to x,
+            "y" to y,
+            "w" to view.width,
+            "h" to view.height
+        )
+        val plan = EffectJsEngine.plan(ctx, pkg.id, "key.press", data) ?: run {
+            cancel()
+            return
         }
-        deformation = 0f
+        val durationMs = (plan.float("durationMs") ?: 320f).toLong().coerceIn(1L, 5000L)
+        pkgId = pkg.id
+        payload = data
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = r.durationMs.coerceIn(100L, 1500L)
-            interpolator = DampedSineCurve(r.curve.amplitude, r.curve.damping, r.curve.freq)
+            duration = durationMs
+            interpolator = LinearInterpolator()
             addUpdateListener(this@KeyJellyEffect)
             addListener(this@KeyJellyEffect)
             start()
         }.also { animator = it }
     }
 
+    private fun JsonObject.float(key: String): Float? =
+        (this[key] ?: return null)?.jsonPrimitive?.floatOrNull
+
+    private fun resetValues() {
+        scaleX = 1f
+        scaleY = 1f
+        skewX = 0f
+        skewY = 0f
+        rotateDeg = 0f
+    }
+
     override fun onAnimationUpdate(animation: ValueAnimator) {
-        deformation = animation.animatedValue as Float
+        val id = pkgId ?: return
+        val result = EffectJsEngine.sample(
+            view.context, id, "key.press", animation.animatedFraction.toDouble(), payload
+        )
+        if (result == null) {
+            resetValues()
+        } else {
+            scaleX = result.float("scaleX") ?: 1f
+            scaleY = result.float("scaleY") ?: 1f
+            skewX = result.float("skewX") ?: 0f
+            skewY = result.float("skewY") ?: 0f
+            rotateDeg = result.float("rotateDeg") ?: 0f
+        }
         view.invalidate()
     }
 
-    /** 包裹一次子 View 绘制；只有形变接近零时才绕过 Canvas 变换。 */
     fun transform(canvas: Canvas, drawChildren: (Canvas) -> Unit) {
         if (!isDeformed || view.width <= 0 || view.height <= 0) {
             drawChildren(canvas)
@@ -93,23 +120,13 @@ class KeyJellyEffect(
             draw(canvas)
             return
         }
-        val r = rule ?: run {
-            draw(canvas)
-            return
-        }
-        val chX = r.scaleX
-        val chY = r.scaleY
-        val scaleX = 1f + deformation * (chX?.factor ?: 0.5f) *
-            ((chX?.shareX ?: 1f) + (chX?.shareY ?: 0f))
-        val rawY = 1f + deformation * (chY?.factor ?: -0.5f) *
-            ((chY?.shareX ?: 1f) + (chY?.shareY ?: 0f))
-        val scaleY = if (chY?.min != null) max(chY.min, rawY) else rawY
         val saved = canvas.save()
         try {
             canvas.translate(pivotX, pivotY)
-            canvas.rotate(tilt)
+            if (rotateDeg != 0f) canvas.rotate(rotateDeg)
+            if (skewX != 0f || skewY != 0f) canvas.skew(skewX, skewY)
             canvas.scale(scaleX, scaleY)
-            canvas.rotate(-tilt)
+            if (rotateDeg != 0f) canvas.rotate(-rotateDeg)
             canvas.translate(-pivotX, -pivotY)
             draw(canvas)
         } finally {
@@ -120,17 +137,19 @@ class KeyJellyEffect(
     fun cancel() {
         animator?.cancel()
         animator = null
-        deformation = 0f
+        pkgId = null
+        resetValues()
     }
 
     override fun onAnimationStart(animation: Animator) = Unit
     override fun onAnimationEnd(animation: Animator) {
-        deformation = 0f
+        animator = null
+        resetValues()
         view.invalidate()
     }
 
     override fun onAnimationCancel(animation: Animator) {
-        deformation = 0f
+        resetValues()
     }
 
     override fun onAnimationRepeat(animation: Animator) = Unit

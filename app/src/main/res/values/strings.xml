@@ -295,12 +295,8 @@
     <string name="monet_editor_unavailable">当前设备不支持自定义颜色映射</string>
     <string name="theme_export_this">导出此主题</string>
     <string name="new_theme">新增主题</string>
-    <string name="theme_all_skins">全部皮肤</string>
-    <string name="theme_all_skins_count">全部皮肤（%1$d 套）</string>
-    <string name="theme_batch_delete_count">已选 %1$d 套</string>
     <string name="theme_batch_delete_done">已删除 %1$d 套皮肤</string>
     <string name="theme_batch_delete_failed">部分皮肤删除失败</string>
-    <string name="theme_batch_delete_unavailable">内置皮肤不能删除</string>
     <string name="theme_batch_import_hint">可导入 ZIP 或 TGSKIN 主题文件</string>
     <string name="theme_bundle_imported">已导入主题集「%1$s」</string>
     <string name="theme_bundle_imported_reused">已复用已有主题集「%1$s」</string>
@@ -1297,8 +1293,8 @@
     <!-- 随机特效与导入特效合并后的分组标题 -->
     <string name="effects_import_group_title">导入特效</string>
     <string name="effects_group_title">特效（随机 / 导入 / 固定）</string>
-    <string name="effects_package_import">导入特效 JSON</string>
-    <string name="effects_package_import_summary">选择 *.fx.json 文件，导入后自动启用</string>
+    <string name="effects_package_import">导入特效 JS</string>
+    <string name="effects_package_import_summary">选择 *.fx.js 文件，导入后自动启用</string>
     <string name="effects_package_empty">暂无已导入特效</string>
     <string name="effects_package_enabled">已启用</string>
     <string name="effects_package_disabled">已停用</string>
@@ -1531,6 +1527,10 @@
     <string name="effects_key_effect_title">按键特效</string>
     <string name="effects_random_enabled">随机使用特效</string>
     <string name="effects_random_summary">每次触发时从本组已启用的特效中随机选一种</string>
+    <string name="effects_sort_title">排序方式</string>
+    <string name="effects_sort_name">按名字排</string>
+    <string name="effects_sort_type">按特效类型排</string>
+    <string name="effects_sort_time">按导入时间排</string>
     <string name="key_effect_custom_color_enabled">使用自定义光效颜色</string>
     <string name="key_effect_custom_color">光效颜色</string>
     <string name="key_effect_custom_color_summary">ARGB 十六进制，如 #FF9AD8FF</string>

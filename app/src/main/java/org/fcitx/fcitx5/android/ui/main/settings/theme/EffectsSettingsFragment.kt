@@ -24,23 +24,16 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceUi
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
-import org.fcitx.fcitx5.android.input.effect.ArcRuleSpec
 import org.fcitx.fcitx5.android.input.effect.EffectGroup
 import org.fcitx.fcitx5.android.input.effect.EffectPackage
 import org.fcitx.fcitx5.android.input.effect.EffectStore
-import org.fcitx.fcitx5.android.input.effect.FollowRuleSpec
-import org.fcitx.fcitx5.android.input.effect.LandedRuleSpec
-import org.fcitx.fcitx5.android.input.effect.ParticleRuleSpec
-import org.fcitx.fcitx5.android.input.effect.ToolbarRuleSpec
-import org.fcitx.fcitx5.android.input.effect.TransformRuleSpec
-import org.fcitx.fcitx5.android.input.effect.TrailRuleSpec
 import java.util.Locale
 
 /**
  * 特效动画。
  *
  * 作为「主题」页的第三个标签内嵌使用（标签文本见 `R.string.effects_title`）。
- * 不内置任何动效，所有特效均通过「导入特效」分组导入 JSON 包：
+ * 不内置任何动效，所有特效均通过「导入特效」分组导入 JS 包（`.fx.js`）：
  * - 「导入特效」置顶单独成组，只放导入入口；
  * - 「按键特效」放随机开关、按键特效包、自定义光效颜色开关与调色板；
  * - 「候选窗动画」「工具栏与候选栏」「上屏特效」各自列出对应类型的特效包，
@@ -58,8 +51,14 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
     private var candidateCategory: PreferenceCategory? = null
     private var toolbarCategory: PreferenceCategory? = null
     private var landedCategory: PreferenceCategory? = null
-    private var pendingExportName = "effect.fx.json"
+    private var pendingExportName = "effect.fx.js"
     private var pendingExportContent = ""
+
+    private enum class SortMode(val key: String, @StringRes val label: Int) {
+        NAME("name", R.string.effects_sort_name),
+        TYPE("type", R.string.effects_sort_type),
+        IMPORTED("imported", R.string.effects_sort_time)
+    }
 
     private val importLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -76,7 +75,7 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
             return@registerForActivityResult
         }
         try {
-            val pkg = EffectStore.importJson(ctx, text)
+            val pkg = EffectStore.importJs(ctx, text)
             Toast.makeText(ctx, getString(R.string.effects_package_imported, pkg.name), Toast.LENGTH_SHORT).show()
             rebuildPackages()
         } catch (e: Exception) {
@@ -89,7 +88,7 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
     }
 
     private val exportLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
+        ActivityResultContracts.CreateDocument("text/javascript")
     ) { uri ->
         if (uri == null) return@registerForActivityResult
         val ctx = context ?: return@registerForActivityResult
@@ -124,6 +123,83 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
             true
         }
         group.addPreference(pref)
+    }
+
+    private fun sortPrefs(ctx: Context) =
+        ctx.getSharedPreferences("effect_sort_modes", Context.MODE_PRIVATE)
+
+    private fun sortModeOf(ctx: Context, group: EffectGroup): SortMode {
+        val raw = sortPrefs(ctx).getString(group.name, SortMode.NAME.key)
+        return SortMode.values().firstOrNull { it.key == raw } ?: SortMode.NAME
+    }
+
+    private fun setSortMode(ctx: Context, group: EffectGroup, mode: SortMode) {
+        sortPrefs(ctx).edit().putString(group.name, mode.key).apply()
+    }
+
+    private fun typeRank(pkg: EffectPackage): Int =
+        pkg.events.minOfOrNull { event ->
+            when {
+                event == "key.press" -> 0
+                event == "key.hit" -> 1
+                event == "key.trail" -> 2
+                event.startsWith("candidate.") && event != "candidate.follow" -> 3
+                event == "candidate.follow" -> 4
+                event.startsWith("toolbar.") -> 5
+                event == "text.commit" -> 6
+                else -> 7
+            }
+        } ?: Int.MAX_VALUE
+
+    private fun sortPackages(
+        ctx: Context,
+        group: EffectGroup,
+        packages: List<EffectPackage>
+    ): List<EffectPackage> = when (sortModeOf(ctx, group)) {
+        SortMode.NAME -> packages.sortedBy { it.name.lowercase(Locale.ROOT) }
+        SortMode.TYPE -> packages.sortedWith(
+            compareBy<EffectPackage> { typeRank(it) }
+                .thenBy { it.name.lowercase(Locale.ROOT) }
+        )
+        SortMode.IMPORTED -> packages.sortedByDescending { EffectStore.importedAt(ctx, it.id) }
+    }
+
+    /** 分组内导入超过两个特效包时才显示排序按钮。 */
+    private fun addSortRowIfEnough(
+        group: PreferenceGroup,
+        ctx: Context,
+        effectGroup: EffectGroup,
+        packageCount: Int
+    ) {
+        if (packageCount <= 2) return
+        group.addPreference(Preference(ctx).apply {
+            key = "effect_sort_${effectGroup.name.lowercase(Locale.ROOT)}"
+            title = getString(R.string.effects_sort_title)
+            summary = getString(sortModeOf(ctx, effectGroup).label)
+            isIconSpaceReserved = false
+            isSingleLineTitle = false
+            setOnPreferenceClickListener {
+                showSortDialog(ctx, effectGroup)
+                true
+            }
+        })
+    }
+
+    private fun showSortDialog(ctx: Context, group: EffectGroup) {
+        val modes = SortMode.values()
+        val current = sortModeOf(ctx, group)
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.effects_sort_title)
+            .setSingleChoiceItems(
+                modes.map { getString(it.label) }.toTypedArray(),
+                modes.indexOf(current)
+            ) { dialog, which ->
+                setSortMode(ctx, group, modes[which])
+                dialog.dismiss()
+                rebuildPackages()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     override fun populatePreferenceScreen(screen: PreferenceScreen) {
@@ -217,10 +293,11 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
         val landedPackages = packages.filter { EffectStore.groupOf(it) == EffectGroup.LANDED }
         val keyPackages = packages.filter { EffectStore.groupOf(it) == EffectGroup.KEY }
 
-        // 按键特效：随机开关（仅多包） + 按键特效包 + 自定义光效颜色开关与调色板。
+        // 按键特效：随机开关（仅多包） + 排序按钮（多于两包） + 按键特效包 + 自定义光效颜色开关与调色板。
         addRandomRowIfMultiple(keyGroup, keyPackages.size, prefs.keyEffectRandomEnabled.key)
+        addSortRowIfEnough(keyGroup, ctx, EffectGroup.KEY, keyPackages.size)
         addPackagesOrEmpty(
-            keyGroup, ctx, keyPackages,
+            keyGroup, ctx, sortPackages(ctx, EffectGroup.KEY, keyPackages),
             allowPin = keyPackages.size > 1 && prefs.keyEffectRandomEnabled.getValue()
         )
         prefs.managedPreferencesUi.firstOrNull { it.key == prefs.keyEffectCustomColorEnabled.key }
@@ -228,26 +305,29 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
         prefs.managedPreferencesUi.firstOrNull { it.key == prefs.keyEffectCustomColor.key }
             ?.let { keyGroup.addPreference(createColorPreference(ctx, it)) }
 
-        // 其余分组：本组随机开关（仅多包） + 各自导入的包；未导入时显示空占位。
+        // 其余分组：本组随机开关与排序按钮（按数量显示） + 各自导入的包；未导入时显示空占位。
         addRandomRowIfMultiple(
             candGroup, candidatePackages.size, prefs.candidateEffectRandomEnabled.key
         )
+        addSortRowIfEnough(candGroup, ctx, EffectGroup.CANDIDATE, candidatePackages.size)
         addPackagesOrEmpty(
-            candGroup, ctx, candidatePackages,
+            candGroup, ctx, sortPackages(ctx, EffectGroup.CANDIDATE, candidatePackages),
             allowPin = candidatePackages.size > 1 && prefs.candidateEffectRandomEnabled.getValue()
         )
         addRandomRowIfMultiple(
             toolbarGroup, toolbarPackages.size, prefs.toolbarEffectRandomEnabled.key
         )
+        addSortRowIfEnough(toolbarGroup, ctx, EffectGroup.TOOLBAR, toolbarPackages.size)
         addPackagesOrEmpty(
-            toolbarGroup, ctx, toolbarPackages,
+            toolbarGroup, ctx, sortPackages(ctx, EffectGroup.TOOLBAR, toolbarPackages),
             allowPin = toolbarPackages.size > 1 && prefs.toolbarEffectRandomEnabled.getValue()
         )
         addRandomRowIfMultiple(
             landedGroup, landedPackages.size, prefs.landedEffectRandomEnabled.key
         )
+        addSortRowIfEnough(landedGroup, ctx, EffectGroup.LANDED, landedPackages.size)
         addPackagesOrEmpty(
-            landedGroup, ctx, landedPackages,
+            landedGroup, ctx, sortPackages(ctx, EffectGroup.LANDED, landedPackages),
             allowPin = landedPackages.size > 1 && prefs.landedEffectRandomEnabled.getValue()
         )
     }
@@ -259,7 +339,9 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
         isIconSpaceReserved = false
         isSingleLineTitle = false
         setOnPreferenceClickListener {
-            importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            importLauncher.launch(
+                arrayOf("application/javascript", "text/javascript", "text/plain", "*/*")
+            )
             true
         }
     }
@@ -345,14 +427,7 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
     }
 
     private fun eventSummary(pkg: EffectPackage): String =
-        pkg.rules.joinToString(" / ") { rule ->
-            when (rule) {
-                is TrailRuleSpec, is ArcRuleSpec -> "key.trail"
-                is ParticleRuleSpec -> "key.hit"
-                is LandedRuleSpec, is FollowRuleSpec, is ToolbarRuleSpec -> rule.event
-                is TransformRuleSpec -> rule.event
-            }
-        }
+        pkg.events.joinToString(" / ")
 
     private fun showPackageMenu(anchor: View, pkg: EffectPackage, allowPin: Boolean) {
         val ctx = context ?: return
@@ -371,8 +446,8 @@ class EffectsSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
                         true
                     }
                     MENU_EXPORT -> {
-                        pendingExportName = pkg.id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".fx.json"
-                        pendingExportContent = EffectStore.rawJson(ctx, pkg.id).orEmpty()
+                        pendingExportName = pkg.id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".fx.js"
+                        pendingExportContent = EffectStore.rawJs(ctx, pkg.id).orEmpty()
                         exportLauncher.launch(pendingExportName)
                         true
                     }

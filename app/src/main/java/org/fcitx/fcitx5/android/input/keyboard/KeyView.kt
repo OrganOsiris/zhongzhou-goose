@@ -196,7 +196,7 @@ abstract class KeyView(
         bordered = prefs.keyBorder.getValue()
         borderStroke = prefs.keyBorderStroke.getValue()
         rippleMode = prefs.keyRippleMode.getValue()
-        // 果冻形变由导入的 JSON 特效包提供；没有启用规则时 start() 直接返回。
+        // 果冻形变由导入的 JS 特效包提供；没有启用规则时 start() 直接返回。
         jellyEffect = KeyJellyEffect(this)
         radius = dp(prefs.keyRadius.getValue().toFloat())
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE

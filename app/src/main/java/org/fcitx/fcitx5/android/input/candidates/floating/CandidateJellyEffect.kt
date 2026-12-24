@@ -1,17 +1,10 @@
 /*
- * 候选窗口柔性形变。
- *
- * 曲线与通道由导入的 JSON 特效包定义（规则 on = candidate.show / candidate.move）：
- * 1. 展开：候选窗从隐藏到显示时，围绕自身中心做一次 scaleX/scaleY 挤压回弹；
- * 2. 位移：候选窗跟随光标移动时，按移动方向做一次拉伸 + 轻微斜切，
- *    默认只有横向位移就横向拉伸，只有纵向位移就纵向拉伸，
- *    两个方向同时有位移时只做横向拉伸（由 axisPolicy 控制）。
- * 形变限制在候选窗可用区域内，触摸坐标经逆变换交给候选视图。
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
  */
 package org.fcitx.fcitx5.android.input.candidates.floating
 
 import android.animation.Animator
-import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Matrix
@@ -19,46 +12,49 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.LinearInterpolator
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.input.effect.EffectGroup
+import org.fcitx.fcitx5.android.input.effect.EffectJsEngine
 import org.fcitx.fcitx5.android.input.effect.EffectStore
-import org.fcitx.fcitx5.android.input.effect.TransformRuleSpec
 import kotlin.math.abs
-import kotlin.math.absoluteValue
-import kotlin.math.exp
-import kotlin.math.hypot
-import kotlin.math.sin
+import kotlin.math.min
 
-/** 通用阻尼正弦曲线：exp(-damping·t)·sin(freq·t)·amplitude，端点强制归零避免跳变。 */
-private class DampedSineCurve(
-    private val amplitude: Float,
-    private val damping: Float,
-    private val freq: Float
-) : TimeInterpolator {
-    override fun getInterpolation(input: Float): Float {
-        if (input <= 0f || input >= 1f) return 0f
-        return (exp(-damping.toDouble() * input) * sin(freq.toDouble() * input) * amplitude).toFloat()
-    }
-}
-
+/**
+ * 候选窗口柔性形变（candidate.show / candidate.move）。
+ *
+ * 曲线、通道、方向策略、强度与时长全部来自外部 JS 包；宿主只负责把 JS 每帧返回的
+ * scale / skew 应用到真实候选窗视图，并保证绘制与触摸命中区域一致。
+ */
 class CandidateJellyEffect(
     private val view: View
 ) : ValueAnimator.AnimatorUpdateListener, Animator.AnimatorListener {
 
-    /** 展开形变进度 */
-    private var deformation = 0f
+    private var showDeform = 0f
     private var animator: ValueAnimator? = null
-    private var showRule: TransformRuleSpec? = null
+    private var showPkgId: String? = null
+    private var showPayload = "{}"
+    private var showScaleX = 1f
+    private var showScaleY = 1f
 
-    /** 位移动效进度与方向 */
-    private var moveDeformation = 0f
+    private var moveDeform = 0f
     private var moveAnimator: ValueAnimator? = null
-    private var moveRule: TransformRuleSpec? = null
-    /** 位移向量在 x 轴上的占比，0 = 纯纵向，1 = 纯横向 */
-    private var moveShareX = 0.5f
-    private var moveDirX = 0f
-    private var moveDirY = 0f
+    private var movePkgId: String? = null
+    private var movePayload = "{}"
+    private var moveScaleX = 1f
+    private var moveScaleY = 1f
+    private var moveSkewX = 0f
+    private var moveSkewY = 0f
+
     val isDeformed: Boolean
-        get() = deformation.absoluteValue >= 0.001f || moveDeformation.absoluteValue >= 0.001f
+        get() = showDeform >= 0.001f || moveDeform >= 0.001f ||
+            abs(showScaleX - 1f) >= 0.001f || abs(showScaleY - 1f) >= 0.001f ||
+            abs(moveScaleX - 1f) >= 0.001f || abs(moveScaleY - 1f) >= 0.001f ||
+            abs(moveSkewX) >= 0.0005f || abs(moveSkewY) >= 0.0005f
 
     private val viewport = Rect()
     private val projection = RectF()
@@ -67,99 +63,101 @@ class CandidateJellyEffect(
     private val gestureViewport = Rect()
     private var mapGesture = false
 
-    /** 展开时触发一次回弹。没有启用的 candidate.show 规则时不处理。 */
+    private fun floatOf(obj: JsonObject, key: String): Float? =
+        (obj[key] ?: return null)?.jsonPrimitive?.floatOrNull
+
+    /** 展开时触发一次回弹；没有启用的 candidate.show 包时不处理。 */
     fun start() {
-        val random = ThemeManager.prefs.candidateEffectRandomEnabled.getValue()
-        val rule = EffectStore.transformRule(view.context, "candidate.show", random) ?: return
-        showRule = rule
+        val ctx = view.context
+        val pkg = EffectStore.packageForEvent(
+            ctx, EffectGroup.CANDIDATE, "candidate.show",
+            ThemeManager.prefs.candidateEffectRandomEnabled.getValue()
+        )
+        if (pkg == null) {
+            cancel()
+            return
+        }
+        val data = EffectJsEngine.payload(
+            "width" to view.width,
+            "height" to view.height
+        )
+        val plan = EffectJsEngine.plan(ctx, pkg.id, "candidate.show", data) ?: run {
+            cancel()
+            return
+        }
+        val durationMs = (floatOf(plan, "durationMs") ?: 420f).toLong().coerceIn(1L, 5000L)
         moveAnimator?.cancel()
-        moveDeformation = 0f
+        moveDeform = 0f
+        resetMoveValues()
         animator?.cancel()
-        deformation = 0f
+        showDeform = 0f
+        showPkgId = pkg.id
+        showPayload = data
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = rule.durationMs.coerceIn(100L, 1500L)
-            interpolator = DampedSineCurve(rule.curve.amplitude, rule.curve.damping, rule.curve.freq)
+            duration = durationMs
+            interpolator = LinearInterpolator()
             addUpdateListener(this@CandidateJellyEffect)
             addListener(this@CandidateJellyEffect)
             start()
         }.also { animator = it }
     }
 
-    /**
-     * 窗口位移时按移动方向触发一次果冻。
-     *
-     * @param dx 本次水平位移（像素，右正左负）
-     * @param dy 本次垂直位移（像素，下正上负）
-     */
+    /** 窗口位移时按移动方向触发一次果冻；是否忽略抖动与时长由 JS 规则决定。 */
     fun startMove(dx: Float, dy: Float) {
         if (view.width <= 0 || view.height <= 0) return
-        val random = ThemeManager.prefs.candidateEffectRandomEnabled.getValue()
-        val rule = EffectStore.transformRule(view.context, "candidate.move", random) ?: return
-        moveRule = rule
-        val minAxis = view.resources.displayMetrics.density * rule.minAxisDp
-        val hasX = abs(dx) >= minAxis
-        val hasY = abs(dy) >= minAxis
-        // 小于阈值的抖动忽略，避免每帧重启动画
-        if (!hasX && !hasY) return
-        // preferX：x、y 同时有位移时只做横向果冻，纵向分量视为抖动丢弃
-        val preferX = rule.axisPolicy != "both"
-        val moveX: Float
-        val moveY: Float
-        if (preferX) {
-            if (hasX) {
-                moveX = dx
-                moveY = 0f
-            } else {
-                moveX = 0f
-                moveY = dy
-            }
-        } else {
-            moveX = dx
-            moveY = dy
-        }
-        val distance = hypot(moveX, moveY)
-        val axisSum = abs(moveX) + abs(moveY)
-        if (axisSum <= 0f) return
-        moveShareX = abs(moveX) / axisSum
-        moveDirX = when {
-            moveX > 0f -> 1f
-            moveX < 0f -> -1f
-            else -> 0f
-        }
-        moveDirY = when {
-            moveY > 0f -> 1f
-            moveY < 0f -> -1f
-            else -> 0f
-        }
-        val reference = maxOf(view.width, view.height).toFloat().coerceAtLeast(1f)
-        val intensity = (distance / (reference * rule.intensityRefFactor))
-            .coerceIn(rule.intensityMin, rule.intensityMax)
-        // 位移时展开动画还没结束的话直接让位，避免两层形变叠在一起
-        animator?.cancel()
-        deformation = 0f
-        moveAnimator?.cancel()
-        moveDeformation = 0f
-        val curve = DampedSineCurve(
-            rule.curve.amplitude * intensity,
-            rule.curve.damping,
-            rule.curve.freq
+        val ctx = view.context
+        val pkg = EffectStore.packageForEvent(
+            ctx, EffectGroup.CANDIDATE, "candidate.move",
+            ThemeManager.prefs.candidateEffectRandomEnabled.getValue()
+        ) ?: return
+        val data = EffectJsEngine.payload(
+            "dx" to dx,
+            "dy" to dy,
+            "density" to view.resources.displayMetrics.density,
+            "width" to view.width,
+            "height" to view.height
         )
+        val plan = EffectJsEngine.plan(ctx, pkg.id, "candidate.move", data) ?: return
+        if (plan["start"]?.jsonPrimitive?.booleanOrNull == false) return
+        val durationMs = (floatOf(plan, "durationMs") ?: 340f).toLong().coerceIn(1L, 5000L)
+        animator?.cancel()
+        showDeform = 0f
+        resetShowValues()
+        moveAnimator?.cancel()
+        moveDeform = 0f
+        resetMoveValues()
+        movePkgId = pkg.id
+        movePayload = data
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = (rule.durationMs * rule.durationFactor).toLong().coerceIn(80L, 1500L)
-            interpolator = curve
-            addUpdateListener {
-                moveDeformation = it.animatedValue as Float
+            duration = durationMs
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                val id = movePkgId ?: return@addUpdateListener
+                val result = EffectJsEngine.sample(
+                    ctx, id, "candidate.move", anim.animatedFraction.toDouble(), movePayload
+                )
+                if (result == null) {
+                    resetMoveValues()
+                } else {
+                    moveScaleX = floatOf(result, "scaleX") ?: 1f
+                    moveScaleY = floatOf(result, "scaleY") ?: 1f
+                    moveSkewX = floatOf(result, "skewX") ?: 0f
+                    moveSkewY = floatOf(result, "skewY") ?: 0f
+                }
+                moveDeform = if (anim.animatedFraction <= 0f || anim.animatedFraction >= 1f) 0f else 1f
                 view.invalidate()
             }
             addListener(object : Animator.AnimatorListener {
                 override fun onAnimationStart(animation: Animator) = Unit
                 override fun onAnimationEnd(animation: Animator) {
-                    moveDeformation = 0f
+                    moveDeform = 0f
+                    resetMoveValues()
                     view.invalidate()
                 }
 
                 override fun onAnimationCancel(animation: Animator) {
-                    moveDeformation = 0f
+                    moveDeform = 0f
+                    resetMoveValues()
                 }
 
                 override fun onAnimationRepeat(animation: Animator) = Unit
@@ -169,8 +167,30 @@ class CandidateJellyEffect(
     }
 
     override fun onAnimationUpdate(animation: ValueAnimator) {
-        deformation = animation.animatedValue as Float
+        val id = showPkgId ?: return
+        val result = EffectJsEngine.sample(
+            view.context, id, "candidate.show", animation.animatedFraction.toDouble(), showPayload
+        )
+        if (result == null) {
+            resetShowValues()
+        } else {
+            showScaleX = floatOf(result, "scaleX") ?: 1f
+            showScaleY = floatOf(result, "scaleY") ?: 1f
+        }
+        showDeform = if (animation.animatedFraction <= 0f || animation.animatedFraction >= 1f) 0f else 1f
         view.invalidate()
+    }
+
+    private fun resetShowValues() {
+        showScaleX = 1f
+        showScaleY = 1f
+    }
+
+    private fun resetMoveValues() {
+        moveScaleX = 1f
+        moveScaleY = 1f
+        moveSkewX = 0f
+        moveSkewY = 0f
     }
 
     private fun prepareTransform(): Boolean {
@@ -178,42 +198,22 @@ class CandidateJellyEffect(
         if (!view.getClipBounds(viewport)) viewport.set(0, 0, view.width, view.height)
         if (viewport.isEmpty) return false
 
-        if (moveDeformation.absoluteValue >= 0.001f) {
-            val rule = moveRule ?: return false
-            val shareY = 1f - moveShareX
-            val chX = rule.scaleX
-            val chY = rule.scaleY
-            val rawX = 1f + moveDeformation * (chX?.factor ?: 0.55f) *
-                ((chX?.shareX ?: 0.9f) * moveShareX + (chX?.shareY ?: -0.45f) * shareY)
-            val rawY = 1f + moveDeformation * (chY?.factor ?: 0.55f) *
-                ((chY?.shareX ?: -0.45f) * moveShareX + (chY?.shareY ?: 0.9f) * shareY)
-            val scaleX = if (chX?.min != null) maxOf(chX.min, rawX) else rawX
-            val scaleY = if (chY?.min != null) maxOf(chY.min, rawY) else rawY
-            drawMatrix.setScale(scaleX, scaleY)
-            drawMatrix.preSkew(
-                moveDeformation * (rule.skewX?.factor ?: 0f) * moveDirX,
-                moveDeformation * (rule.skewY?.factor ?: 0f) * moveDirY
-            )
+        if (moveDeform >= 0.001f) {
+            drawMatrix.setScale(moveScaleX, moveScaleY)
+            drawMatrix.preSkew(moveSkewX, moveSkewY)
+        } else if (showDeform >= 0.001f) {
+            drawMatrix.setScale(showScaleX, showScaleY)
         } else {
-            val rule = showRule ?: return false
-            val chX = rule.scaleX
-            val chY = rule.scaleY
-            val rawX = 1f + deformation * (chX?.factor ?: 0.5f) *
-                ((chX?.shareX ?: 1f) + (chX?.shareY ?: 0f))
-            val rawY = 1f + deformation * (chY?.factor ?: -1f) *
-                ((chY?.shareX ?: 1f) + (chY?.shareY ?: 0f))
-            val scaleY = if (chY?.min != null) maxOf(chY.min, rawY) else maxOf(0.5f, rawY)
-            drawMatrix.setScale(rawX, scaleY)
+            return false
         }
         val halfWidth = viewport.width() * 0.5f
         val halfHeight = viewport.height() * 0.5f
         projection.set(-halfWidth, -halfHeight, halfWidth, halfHeight)
         drawMatrix.mapRect(projection)
         // The popup's input region is fixed during a frame. Fit the painted surface inside it.
-        drawMatrix.postScale(
-            minOf(1f, viewport.width() / projection.width()),
-            minOf(1f, viewport.height() / projection.height()),
-        )
+        val fitX = viewport.width() / projection.width().coerceAtLeast(0.0001f)
+        val fitY = viewport.height() / projection.height().coerceAtLeast(0.0001f)
+        drawMatrix.postScale(minOf(1f, fitX), minOf(1f, fitY))
         val cx = viewport.exactCenterX()
         val cy = viewport.exactCenterY()
         drawMatrix.preTranslate(-cx, -cy)
@@ -264,21 +264,29 @@ class CandidateJellyEffect(
     fun cancel() {
         animator?.cancel()
         animator = null
-        deformation = 0f
+        showPkgId = null
+        showDeform = 0f
+        resetShowValues()
         moveAnimator?.cancel()
         moveAnimator = null
-        moveDeformation = 0f
+        movePkgId = null
+        moveDeform = 0f
+        resetMoveValues()
         mapGesture = false
     }
 
     override fun onAnimationStart(animation: Animator) = Unit
     override fun onAnimationEnd(animation: Animator) {
-        deformation = 0f
+        animator = null
+        showPkgId = null
+        showDeform = 0f
+        resetShowValues()
         view.invalidate()
     }
 
     override fun onAnimationCancel(animation: Animator) {
-        deformation = 0f
+        showDeform = 0f
+        resetShowValues()
     }
 
     override fun onAnimationRepeat(animation: Animator) = Unit
