@@ -385,13 +385,14 @@ internal class BindingNativeShadow : NativeTestDelegate {
         private var revision = 0L
         private var schema = "initial"
         private var ascii = false
+        private var inlineAscii = false
         private var preedit = ""
         private var currentProgram = ""
 
         fun reset() {
             calls.clear(); gate = 0; noLearning = false; failOptions = false
             initialSchema = "initial"; initialAscii = false
-            created = 0; reused = 0; generation = 0; revision = 0; schema = "initial"; ascii = false
+            created = 0; reused = 0; generation = 0; revision = 0; schema = "initial"; ascii = false; inlineAscii = false
             preedit = ""; currentProgram = ""
         }
 
